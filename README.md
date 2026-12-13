@@ -9,6 +9,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | Branch | Focus |
 | --- | --- |
 | `main` | Stable project baseline, documentation, and merged milestones |
+| `docs/design-plan` | Product roadmap, feature specs, UI/UX concepts, and system design docs |
 | `feat/video-display` | 1.44" `128×128` SPI TFT (`ST7735S`) video player, MJPEG converter, and display diagnostics |
 | `feat/audio-playback` | `MAX98357A` I2S audio amplifier and MP3 playback |
 | `feat/av-integration` | *(Planned)* Combined audio + video firmware with modular board config |
@@ -17,6 +18,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `feat/power-management` | *(Planned)* LiPo + 24/7 USB-C load sharing, battery sensing, brightness dimming |
 | `feat/wireless-sync` | *(Planned)* On-demand Wi-Fi/BLE media upload and control protocol |
 | `feat/companion-app` | *(Planned)* Companion app for wireless media uploads and live control |
+| `hardware/wiring-case` | *(Planned)* Pinout schematics, load-sharing circuit, and 3D enclosure files |
 
 ## Note on Media Assets
 
