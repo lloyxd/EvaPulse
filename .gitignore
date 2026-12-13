@@ -1,0 +1,33 @@
+# Large raw & generated media assets (keep repo lightweight)
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.gif
+*.wav
+*.mp3
+*.mjpeg
+
+# Auto-generated media headers & local-path assembler blobs
+Audio-amplifier/music.h
+FormattedVideos/*.h
+VideoPlayer/video_data.h
+VideoPlayer/src/video_blob.S
+
+# Build & tool artifacts
+build/
+*.bin
+*.elf
+*.map
+*.o
+*.d
+__pycache__/
+*.pyc
+.venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
