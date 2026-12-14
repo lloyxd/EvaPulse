@@ -7,4 +7,5 @@
 
 ## Repo Conventions
 - Keep large raw or auto-generated media binaries (`.mp4`, `.mp3`, `.mjpeg`, `music.h`, `video_blob.S`) out of Git; track source code, converter scripts, and documentation only.
+- Keep `notes/` strictly out of the GitHub repository (`origin`). `notes/` is an independent nested Git repository synced exclusively to Azure DevOps — never `git add -f notes/` in the main repo and never configure a GitHub remote inside `notes/`.
 - Keep hardware pin definitions modular so firmware can move cleanly between ESP32 DevKit, ESP32-C3, and ESP32-S3 targets.
