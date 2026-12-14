@@ -25,6 +25,9 @@ __pycache__/
 *.pyc
 .venv/
 
+# Private notes (tracked separately for Azure DevOps only, never GitHub)
+notes/
+
 # OS & editor files
 .DS_Store
 Thumbs.db
