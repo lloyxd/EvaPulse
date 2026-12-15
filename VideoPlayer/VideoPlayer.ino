@@ -1,5 +1,5 @@
 /*
-  1.44" 128x128 SPI TFT Video Player (MJPEG from internal flash)
+  1.44" 128x128 SPI TFT Video Player (Multi-Clip MJPEG from internal flash)
   Target: ESP32 DevKit V1 + KMR1441_SPI V2 (ST7735S, RDDID 0x7C89F0)
 
   ARDUINO IDE SETTINGS REQUIRED:
@@ -15,9 +15,11 @@
     SDA   -> GPIO 23 (MOSI)
     SCK   -> GPIO 18 (SCLK)
     LED   -> 3V3
+    BOOT  -> Onboard BOOT button (GPIO 0 on ESP32/ESP32-S3, GPIO 9 on ESP32-C3)
+             Press to switch to the next bundled animation.
 
-  To swap the video later:
-    python FormattedVideos/convert_video.py "path/to/video.mp4" --install
+  To bundle new animations later:
+    python FormattedVideos/convert_video.py clip1.mp4 clip2.mp4 clip3.mp4 --install
 */
 
 #include <SPI.h>
@@ -31,6 +33,12 @@
 #define TFT_CS    5
 #define TFT_DC    2
 #define TFT_RST   4
+
+#ifdef CONFIG_IDF_TARGET_ESP32C3
+#define BOOT_BTN_PIN 9
+#else
+#define BOOT_BTN_PIN 0
+#endif
 
 // Match ledDisplay.ino's proven 8 MHz clock for clean signal integrity over jumper wires.
 #define TFT_SPI_HZ 8000000UL
@@ -80,10 +88,65 @@ JPEGDEC jpeg;
 // drawRGBBitmap() transfer with zero MCU-window misalignment or tearing.
 static uint16_t frameBuf[VIDEO_WIDTH * VIDEO_HEIGHT];
 
-static uint32_t frameIndex = 0;
+static uint32_t currentClip = 0;
+static uint32_t clipFrame = 0;
 static uint32_t nextFrameMs = 0;
-static const uint32_t FRAME_INTERVAL_MS = 1000UL / VIDEO_FPS;
+static uint32_t frameIntervalMs = 1000UL / VIDEO_FPS;
 static bool logCallbacks = true;
+
+static volatile bool bootBtnPressed = false;
+static bool btnCooldownActive = false;
+static uint32_t lastSwitchMs = 0;
+static uint32_t btnHighSinceMs = 0;
+static constexpr uint32_t BTN_MIN_SWITCH_MS = 200;
+static constexpr uint32_t BTN_RELEASE_STABLE_MS = 50;
+
+void IRAM_ATTR onBootBtnFall() {
+  bootBtnPressed = true;
+}
+
+static void selectClip(uint32_t idx, uint32_t now) {
+  currentClip = idx % VIDEO_CLIP_COUNT;
+  clipFrame = 0;
+  uint16_t fps = video_clips[currentClip].fps;
+  frameIntervalMs = (fps > 0) ? (1000UL / fps) : (1000UL / VIDEO_FPS);
+  nextFrameMs = now;
+  Serial.printf("Clip %lu/%u: %s (%lu frames @ %u fps)\n",
+                (unsigned long)(currentClip + 1), (unsigned)VIDEO_CLIP_COUNT,
+                video_clips[currentClip].name,
+                (unsigned long)video_clips[currentClip].frameCount,
+                (unsigned)fps);
+}
+
+static bool pollBootButton(uint32_t now) {
+  if (btnCooldownActive) {
+    // Discard press/release contact bounce until the button stays released.
+    bootBtnPressed = false;
+    if (digitalRead(BOOT_BTN_PIN) == LOW) {
+      btnHighSinceMs = 0;
+    } else {
+      if (btnHighSinceMs == 0) {
+        btnHighSinceMs = now;
+      }
+      if ((now - btnHighSinceMs) >= BTN_RELEASE_STABLE_MS &&
+          (now - lastSwitchMs) >= BTN_MIN_SWITCH_MS) {
+        btnCooldownActive = false;
+        btnHighSinceMs = 0;
+        bootBtnPressed = false;
+      }
+    }
+    return false;
+  }
+
+  if (bootBtnPressed) {
+    bootBtnPressed = false;
+    btnCooldownActive = true;
+    lastSwitchMs = now;
+    btnHighSinceMs = 0;
+    return true;
+  }
+  return false;
+}
 
 static int jpegDrawCallback(JPEGDRAW *pDraw) {
   if (logCallbacks) {
@@ -114,9 +177,13 @@ void setup() {
 
   Serial.println();
   Serial.println("=== EvaBox 128x128 Video Player ===");
-  Serial.printf("Frames: %u @ %u fps (%lu bytes)\n",
-                (unsigned)VIDEO_FRAME_COUNT, (unsigned)VIDEO_FPS,
-                (unsigned long)VIDEO_TOTAL_BYTES);
+  Serial.printf("Clips: %u | Total frames: %u @ %u fps (%lu bytes)\n",
+                (unsigned)VIDEO_CLIP_COUNT, (unsigned)VIDEO_FRAME_COUNT,
+                (unsigned)VIDEO_FPS, (unsigned long)VIDEO_TOTAL_BYTES);
+  Serial.printf("Press BOOT button (GPIO %d) to switch animations.\n", BOOT_BTN_PIN);
+
+  pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(BOOT_BTN_PIN), onBootBtnFall, FALLING);
 
   SPI.begin(TFT_SCLK, -1, TFT_MOSI, -1);
   tft.initR(INITR_144GREENTAB);
@@ -124,15 +191,23 @@ void setup() {
   tft.setRotationKMR(2);    // Change 0..3 to rotate (all 4 cover full 128x128)
   // tft.invertDisplay(true); // Uncomment if colors look inverted
 
-  nextFrameMs = millis();
+  selectClip(0, millis());
 }
 
 void loop() {
   uint32_t now = millis();
+
+  if (VIDEO_CLIP_COUNT > 1 && pollBootButton(now)) {
+    selectClip(currentClip + 1, now);
+  }
+
   if ((int32_t)(now - nextFrameMs) < 0) {
     return;
   }
-  nextFrameMs = now + FRAME_INTERVAL_MS;
+  nextFrameMs = now + frameIntervalMs;
+
+  const VideoClip &clip = video_clips[currentClip];
+  uint32_t frameIndex = clip.startFrame + clipFrame;
 
   uint32_t startOff = pgm_read_dword(&video_frame_offsets[frameIndex]);
   uint32_t endOff = pgm_read_dword(&video_frame_offsets[frameIndex + 1]);
@@ -156,8 +231,8 @@ void loop() {
     }
   }
 
-  frameIndex++;
-  if (frameIndex >= VIDEO_FRAME_COUNT) {
-    frameIndex = 0;
+  clipFrame++;
+  if (clipFrame >= clip.frameCount) {
+    clipFrame = 0;
   }
 }
