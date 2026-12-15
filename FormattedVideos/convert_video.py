@@ -14,6 +14,7 @@ Examples:
 """
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -147,8 +148,14 @@ def install_to_sketch(mjpeg_path, header_path, sketch_dir):
 
     shutil.copy2(mjpeg_path, dst_mjpeg)
     shutil.copy2(header_path, dst_header)
+    with open(dst_mjpeg, "rb") as mf:
+        mjpeg_bytes = mf.read()
+    digest = hashlib.sha256(mjpeg_bytes).hexdigest()[:16]
     inc_path = os.path.abspath(dst_mjpeg).replace("\\", "/")
     with open(dst_asm, "w", encoding="ascii") as f:
+        # Embed hash/size comment so Arduino's incremental build always
+        # re-assembles video_blob.S whenever video.mjpeg changes.
+        f.write(f"/* mjpeg_bytes={len(mjpeg_bytes)} sha256={digest} */\n")
         f.write(".section .rodata\n")
         f.write(".balign 4\n")
         f.write(".global video_mjpeg\n")
