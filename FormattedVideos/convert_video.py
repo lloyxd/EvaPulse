@@ -1,18 +1,21 @@
 """
-Convert any video file into ESP32-ready 128x128 baseline MJPEG (.mjpeg)
-plus a lightweight frame-index header (.h) for instant Arduino compilation.
+Convert one or more video files into an ESP32-ready 128x128 baseline MJPEG
+bundle (.mjpeg) plus a lightweight frame-index header (.h) for instant Arduino
+compilation.
 
 Uses OpenCV (cv2) which is already installed in this Python environment.
 
 Usage:
-  python convert_video.py <input_video> [options]
+  python convert_video.py <input_video> [input_video ...] [options]
 
-Example:
+Examples:
   python convert_video.py "../VideoFile/myclip.mp4" --name myclip --install
+  python convert_video.py clip1.mp4 clip2.mp4 clip3.mp4 --name pack --install
 """
 
 import argparse
 import os
+import re
 import shutil
 import cv2
 
@@ -83,7 +86,15 @@ def write_mjpeg(path, jpegs):
             f.write(jpg)
 
 
-def write_index_header(path, jpegs, fps, width, height):
+def sanitize_clip_name(path, fallback_index):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    cleaned = re.sub(r'[^A-Za-z0-9._ -]+', '_', stem).strip()
+    if len(cleaned) > 40:
+        cleaned = cleaned[:40].rstrip()
+    return cleaned or f"clip_{fallback_index}"
+
+
+def write_index_header(path, jpegs, clips, fps, width, height):
     total_bytes = sum(len(j) for j in jpegs)
     offsets = []
     pos = 0
@@ -100,8 +111,23 @@ def write_index_header(path, jpegs, fps, width, height):
         f.write(f"#define VIDEO_WIDTH       {width}\n")
         f.write(f"#define VIDEO_HEIGHT      {height}\n")
         f.write(f"#define VIDEO_FPS         {fps}\n")
+        f.write(f"#define VIDEO_CLIP_COUNT  {len(clips)}\n")
         f.write(f"#define VIDEO_FRAME_COUNT {len(jpegs)}\n")
         f.write(f"#define VIDEO_TOTAL_BYTES {total_bytes}\n\n")
+        f.write("typedef struct {\n")
+        f.write("  uint32_t startFrame;\n")
+        f.write("  uint32_t frameCount;\n")
+        f.write("  uint16_t fps;\n")
+        f.write("  const char *name;\n")
+        f.write("} VideoClip;\n\n")
+        f.write("const VideoClip video_clips[VIDEO_CLIP_COUNT] = {\n")
+        for clip in clips:
+            escaped = clip["name"].replace("\\", "\\\\").replace('"', '\\"')
+            f.write(
+                f'  {{ {clip["startFrame"]}, {clip["frameCount"]}, '
+                f'{clip["fps"]}, "{escaped}" }},\n'
+            )
+        f.write("};\n\n")
         f.write('#ifdef __cplusplus\nextern "C" {\n#endif\n')
         f.write("extern const uint8_t video_mjpeg[];\n")
         f.write("#ifdef __cplusplus\n}\n#endif\n\n")
@@ -134,11 +160,13 @@ def install_to_sketch(mjpeg_path, header_path, sketch_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Convert video to ESP32 128x128 MJPEG")
-    ap.add_argument("input", help="Input video file (.mp4, .mov, .gif, etc.)")
+    ap = argparse.ArgumentParser(description="Convert video(s) to ESP32 128x128 MJPEG")
+    ap.add_argument("inputs", nargs="+", help="One or more input video files (.mp4, .mov, .gif, etc.)")
     ap.add_argument("-o", "--out-dir", default=os.path.dirname(os.path.abspath(__file__)),
                     help="Output directory (default: FormattedVideos folder)")
     ap.add_argument("-n", "--name", default="video", help="Base output name (default: video)")
+    ap.add_argument("--clip-names", nargs="*", default=None,
+                    help="Optional display names for each input clip (defaults to sanitized filenames)")
     ap.add_argument("--size", type=int, default=128, help="Output square size (default: 128)")
     ap.add_argument("--fps", type=int, default=15, help="Target FPS (default: 15)")
     ap.add_argument("--quality", type=int, default=75, help="Initial JPEG quality 10-95 (default: 75)")
@@ -150,34 +178,64 @@ def main():
                     help="Also install into ../VideoPlayer/ for immediate Arduino upload")
     args = ap.parse_args()
 
+    if args.clip_names is not None and len(args.clip_names) != len(args.inputs):
+        ap.error("--clip-names must provide the same number of names as input videos")
+
     os.makedirs(args.out_dir, exist_ok=True)
     quality = args.quality
-    jpegs = []
-    src_fps = 0.0
-    duration = 0.0
+    all_jpegs = []
+    clips = []
+    clip_stats = []
 
     while True:
-        jpegs, src_fps, duration = encode_frames(args.input, args.fps, quality, args.size, args.mode)
-        total_kb = sum(len(j) for j in jpegs) / 1024.0
-        print(f"Encoded {len(jpegs)} frames @ {args.fps} fps, Q={quality} -> {total_kb:.1f} KB")
+        all_jpegs = []
+        clips = []
+        clip_stats = []
+        for idx, video_path in enumerate(args.inputs):
+            clip_jpegs, src_fps, duration = encode_frames(
+                video_path, args.fps, quality, args.size, args.mode
+            )
+            label = (
+                args.clip_names[idx]
+                if args.clip_names is not None
+                else sanitize_clip_name(video_path, idx + 1)
+            )
+            clips.append({
+                "startFrame": len(all_jpegs),
+                "frameCount": len(clip_jpegs),
+                "fps": args.fps,
+                "name": label,
+            })
+            clip_stats.append((label, len(clip_jpegs), sum(len(j) for j in clip_jpegs), src_fps, duration))
+            all_jpegs.extend(clip_jpegs)
+
+        total_kb = sum(len(j) for j in all_jpegs) / 1024.0
+        print(
+            f"Encoded {len(clips)} clip(s), {len(all_jpegs)} frames @ {args.fps} fps, "
+            f"Q={quality} -> {total_kb:.1f} KB"
+        )
         if total_kb <= args.max_kb or quality <= 25:
             break
-        quality = max(25, quality - 10)
+        quality = max(25, quality - 5)
 
     base = f"{args.name}_{args.size}x{args.size}_{args.fps}fps"
     mjpeg_path = os.path.join(args.out_dir, f"{base}.mjpeg")
     header_path = os.path.join(args.out_dir, f"{base}.h")
 
-    write_mjpeg(mjpeg_path, jpegs)
-    write_index_header(header_path, jpegs, args.fps, args.size, args.size)
+    write_mjpeg(mjpeg_path, all_jpegs)
+    write_index_header(header_path, all_jpegs, clips, args.fps, args.size, args.size)
 
     if args.install:
         vp_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "VideoPlayer"))
         install_to_sketch(mjpeg_path, header_path, vp_dir)
 
-    total_bytes = sum(len(j) for j in jpegs)
-    avg_frame = total_bytes / max(1, len(jpegs))
-    print(f"Source: {duration:.2f}s @ {src_fps:.1f} fps")
+    total_bytes = sum(len(j) for j in all_jpegs)
+    avg_frame = total_bytes / max(1, len(all_jpegs))
+    for i, (label, nframes, nbytes, src_fps, duration) in enumerate(clip_stats, 1):
+        print(
+            f"  Clip {i} [{label}]: {duration:.2f}s @ {src_fps:.1f} fps -> "
+            f"{nframes} frames ({nbytes / 1024:.1f} KB)"
+        )
     print(f"Saved:  {mjpeg_path} ({total_bytes / 1024:.1f} KB, avg {avg_frame:.0f} B/frame)")
     print(f"Saved:  {header_path} ({os.path.getsize(header_path) / 1024:.1f} KB)")
 
