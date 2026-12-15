@@ -6,13 +6,23 @@
 
 ## 1. Quick-Start Runbook (Next Time You Add a Video Here)
 
-### Step 1 — Convert & Install the Video
-Run `convert_video.py` from `C:\Users\const\Documents\Arduino\Project EvaBox`:
+### Step 1 — Convert & Install One or More Videos
+Run `convert_video.py` from `C:\Users\const\Documents\Arduino\Project EvaBox` (pass one or multiple video files to bundle them together):
 
 ```powershell
+# Single video
 python "C:\Users\const\Documents\Arduino\Project EvaBox\FormattedVideos\convert_video.py" `
   "C:\Users\const\Documents\Arduino\Project EvaBox\VideoFile\<YOUR_VIDEO_FILE>" `
   --name "<short_clean_name>" `
+  --fps 15 `
+  --mode crop `
+  --install
+
+# Multiple animations (press onboard BOOT button to cycle between them)
+python "C:\Users\const\Documents\Arduino\Project EvaBox\FormattedVideos\convert_video.py" `
+  "VideoFile\clip1.mp4" "VideoFile\clip2.mp4" "VideoFile\clip3.mp4" `
+  --name "animations_pack" `
+  --clip-names "anim_1" "anim_2" "anim_3" `
   --fps 15 `
   --mode crop `
   --install
@@ -21,19 +31,23 @@ python "C:\Users\const\Documents\Arduino\Project EvaBox\FormattedVideos\convert_
 **What this does automatically:**
 1. Center-crops (or letterboxes with `--mode letterbox`) every frame to `128×128`.
 2. Encodes frames as **baseline JPEG** (`progressive=0`, `optimize=1`, required by `JPEGDEC`).
-3. Automatically lowers JPEG quality in steps of 10 (from `75` down to `25`) until the total video fits inside `--max-kb 2200` (~2.15 MB, leaving safe headroom inside the 3 MB `Huge APP` flash partition).
-4. Saves archives in `FormattedVideos/<name>_128x128_<fps>fps.mjpeg` and `.h`.
+3. Automatically lowers JPEG quality in steps of 5 (from `75` down to `25`) until the combined video bundle fits inside `--max-kb 2200` (~2.15 MB, leaving safe headroom inside the 3 MB `Huge APP` flash partition).
+4. Saves archives in `FormattedVideos/<name>_128x128_<fps>fps.mjpeg` and `.h` (including the `video_clips[]` table for multi-clip switching).
 5. Because `--install` is passed, updates the sketch automatically:
    - Copies `.mjpeg` → `VideoPlayer/src/video.mjpeg`
    - Copies `.h` → `VideoPlayer/video_data.h`
    - Regenerates `VideoPlayer/src/video_blob.S` with an `.incbin` directive pointing to `video.mjpeg`
 
 **Useful flags:**
+- `--clip-names <n1> <n2> ...`: optional display labels for each clip (logged on Serial when switching).
 - `--mode crop` *(default)*: fills the entire 128×128 screen with no black bars.
 - `--mode letterbox`: keeps full original aspect ratio with black bars.
 - `--fps 10` or `--fps 12`: use for longer videos (>45–60 s) so they fit in flash with good quality.
 - `--quality 75`: starting JPEG quality (`10–95`).
 - `--max-kb 2200`: flash size cap in KB (safe max for `Huge APP` is ~2200–2400 KB since code + libraries take ~350–400 KB of the 3 MB app partition).
+
+**Switching animations on the ESP32:**
+- Press the onboard **`BOOT`** button (`GPIO 0` on ESP32/ESP32-S3, `GPIO 9` on ESP32-C3) at any time during playback to jump immediately to the next bundled animation.
 
 ---
 
