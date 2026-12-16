@@ -13,7 +13,9 @@
     MAX98357A VIN  -> 5V / VIN
     MAX98357A GND  -> GND
     BOOT Button    -> Onboard BOOT (GPIO 0 on ESP32/S3, GPIO 9 on ESP32-C3)
-                      Press to pause/resume playback.
+      - Single press:     Volume +5% (up to 100%)
+      - Double press:     Volume -5% (down to 0%)
+      - Hold >= 4 sec:    Reset volume to 5%
 
   To load a new audio file:
     python Audio-amplifier/convert_audio.py "AudioFile/track.m4a" --install
@@ -35,51 +37,90 @@
 #define BOOT_BTN_PIN 0
 #endif
 
-// 25% gain protects the 0.5W prototype speaker; raise once upgraded to 4-ohm 3W.
-static constexpr float AUDIO_GAIN = 0.25f;
+static constexpr int VOLUME_INIT_PCT  = 25;   // Safe default for 0.5W prototype speaker
+static constexpr int VOLUME_RESET_PCT = 5;
+static constexpr int VOLUME_STEP_PCT  = 5;
+static constexpr int VOLUME_MIN_PCT   = 0;
+static constexpr int VOLUME_MAX_PCT   = 100;
+
+static constexpr uint32_t BTN_DEBOUNCE_MS      = 35;
+static constexpr uint32_t BTN_DOUBLE_CLICK_MS  = 350;
+static constexpr uint32_t BTN_HOLD_RESET_MS    = 4000;
 
 static AudioGeneratorMP3 *mp3 = nullptr;
 static AudioFileSourcePROGMEM *file = nullptr;
 static AudioOutputI2S *out = nullptr;
 
-static bool isPaused = false;
+static int volumePercent = VOLUME_INIT_PCT;
 static uint32_t loopCount = 0;
 
-static volatile bool bootBtnPressed = false;
-static bool btnCooldownActive = false;
-static uint32_t lastToggleMs = 0;
-static uint32_t btnHighSinceMs = 0;
-static constexpr uint32_t BTN_MIN_TOGGLE_MS = 250;
-static constexpr uint32_t BTN_RELEASE_STABLE_MS = 50;
+// Debounced button gesture state
+static bool lastRawDown = false;
+static bool stableDown = false;
+static uint32_t lastDebounceMs = 0;
+static uint32_t pressStartMs = 0;
+static uint32_t lastReleaseMs = 0;
+static bool holdTriggered = false;
+static bool pendingSingleClick = false;
+static bool isSecondPress = false;
 
-void IRAM_ATTR onBootBtnFall() {
-  bootBtnPressed = true;
+static void applyVolume(int newPct, const char *reason) {
+  if (newPct < VOLUME_MIN_PCT) newPct = VOLUME_MIN_PCT;
+  if (newPct > VOLUME_MAX_PCT) newPct = VOLUME_MAX_PCT;
+  volumePercent = newPct;
+  float gain = volumePercent / 100.0f;
+  if (out) {
+    out->SetGain(gain);
+  }
+  Serial.printf("[%s] Volume: %d%% (gain=%.2f)\n", reason, volumePercent, gain);
 }
 
-static bool pollBootButton(uint32_t now) {
-  if (btnCooldownActive) {
-    bootBtnPressed = false;
-    if (digitalRead(BOOT_BTN_PIN) == LOW) {
-      btnHighSinceMs = 0;
+static void handleBootButton(uint32_t now) {
+  bool rawDown = (digitalRead(BOOT_BTN_PIN) == LOW);
+  if (rawDown != lastRawDown) {
+    lastRawDown = rawDown;
+    lastDebounceMs = now;
+  }
+
+  if ((now - lastDebounceMs) >= BTN_DEBOUNCE_MS && rawDown != stableDown) {
+    stableDown = rawDown;
+    if (stableDown) {
+      // Button pressed
+      pressStartMs = now;
+      holdTriggered = false;
+      if (pendingSingleClick && (now - lastReleaseMs) <= BTN_DOUBLE_CLICK_MS) {
+        pendingSingleClick = false;
+        isSecondPress = true;
+      } else {
+        isSecondPress = false;
+      }
     } else {
-      if (btnHighSinceMs == 0) btnHighSinceMs = now;
-      if ((now - btnHighSinceMs) >= BTN_RELEASE_STABLE_MS &&
-          (now - lastToggleMs) >= BTN_MIN_TOGGLE_MS) {
-        btnCooldownActive = false;
-        btnHighSinceMs = 0;
-        bootBtnPressed = false;
+      // Button released
+      if (holdTriggered) {
+        holdTriggered = false;
+      } else if (isSecondPress) {
+        isSecondPress = false;
+        applyVolume(volumePercent - VOLUME_STEP_PCT, "DOUBLE PRESS -5%");
+      } else {
+        pendingSingleClick = true;
+        lastReleaseMs = now;
       }
     }
-    return false;
   }
-  if (bootBtnPressed) {
-    bootBtnPressed = false;
-    btnCooldownActive = true;
-    lastToggleMs = now;
-    btnHighSinceMs = 0;
-    return true;
+
+  // Trigger hold-reset immediately once held >= 4 seconds
+  if (stableDown && !holdTriggered && (now - pressStartMs) >= BTN_HOLD_RESET_MS) {
+    holdTriggered = true;
+    pendingSingleClick = false;
+    isSecondPress = false;
+    applyVolume(VOLUME_RESET_PCT, "HOLD >=4s RESET");
   }
-  return false;
+
+  // Commit single press once the double-click window expires
+  if (!stableDown && pendingSingleClick && (now - lastReleaseMs) >= BTN_DOUBLE_CLICK_MS) {
+    pendingSingleClick = false;
+    applyVolume(volumePercent + VOLUME_STEP_PCT, "SINGLE PRESS +5%");
+  }
 }
 
 static bool startTrack() {
@@ -109,32 +150,26 @@ void setup() {
 
   Serial.println();
   Serial.println("=== EvaPulse I2S Audio Player (MAX98357A) ===");
-  Serial.printf("Pins: BCLK=%d LRC=%d DIN=%d | Gain=%.2f\n",
-                I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DIN_PIN, AUDIO_GAIN);
-  Serial.printf("Press BOOT button (GPIO %d) to pause/resume.\n", BOOT_BTN_PIN);
+  Serial.printf("Pins: BCLK=%d LRC=%d DIN=%d | Initial Volume=%d%%\n",
+                I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DIN_PIN, volumePercent);
+  Serial.printf("BOOT button (GPIO %d): 1x press = +5%%, 2x press = -5%%, hold >=4s = reset to 5%%\n",
+                BOOT_BTN_PIN);
 
   pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(BOOT_BTN_PIN), onBootBtnFall, FALLING);
+  bool initialDown = (digitalRead(BOOT_BTN_PIN) == LOW);
+  lastRawDown = initialDown;
+  stableDown = initialDown;
+  lastDebounceMs = millis();
 
   out = new AudioOutputI2S();
   out->SetPinout(I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DIN_PIN);
-  out->SetGain(AUDIO_GAIN);
+  out->SetGain(volumePercent / 100.0f);
 
   startTrack();
 }
 
 void loop() {
-  uint32_t now = millis();
-  if (pollBootButton(now)) {
-    isPaused = !isPaused;
-    out->SetGain(isPaused ? 0.0f : AUDIO_GAIN);
-    Serial.println(isPaused ? "Playback PAUSED" : "Playback RESUMED");
-  }
-
-  if (isPaused) {
-    delay(10);
-    return;
-  }
+  handleBootButton(millis());
 
   if (mp3 && mp3->isRunning()) {
     if (!mp3->loop()) {
