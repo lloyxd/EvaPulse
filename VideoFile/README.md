@@ -40,6 +40,8 @@ python "C:\Users\const\Documents\Arduino\Project EvaBox\FormattedVideos\convert_
 
 **Useful flags:**
 - `--clip-names <n1> <n2> ...`: optional display labels for each clip (logged on Serial when switching).
+- `--clip-trim INDEX=SPEC`: trim one input before sampling. `INDEX` is the 1-based clip number. `SPEC` is `DURATION` (seconds from 0) or `START:DURATION`. `START:` with an empty duration keeps from `START` through EOF. Repeat once per clip. Example: `--clip-trim "5=0.0334:3.0"` skips the first 33.4 ms, then keeps a 3.0 s loop.
+- `--clip-crop INDEX=X,Y,W,H`: focus-crop one input in source pixels, overriding `--mode` for that clip. Use `X,Y,W,H` or `X,Y,SIZE` (square). The box is clamped inside the frame, then resized to the output square. Repeat once per clip. Example: `--clip-crop "5=0,46,612"` keeps full width and crops a 612×612 square starting at `(0, 46)`.
 - `--mode crop` *(default)*: fills the entire 128×128 screen with no black bars.
 - `--mode letterbox`: keeps full original aspect ratio with black bars.
 - `--fps 10` or `--fps 12`: use for longer videos (>45–60 s) so they fit in flash with good quality.
