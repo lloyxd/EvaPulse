@@ -13,10 +13,9 @@ Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Clas
 | `GND` | `GND` | Common ground |
 
 - **Onboard `BOOT` button (`GPIO 0` on ESP32/S3, `GPIO 9` on ESP32-C3):**
-  - **Single press:** increase volume by `+5%` (up to `100%`)
-  - **Double press:** decrease volume by `-5%` (down to `0%`)
-  - **Hold ≥ 4 seconds:** reset volume back to `5%`
-- **Initial speaker gain:** starts at `25%` (`0.25`) to protect the `0.5W` prototype speaker.
+  - **Starts at:** `1%` volume (via smooth per-sample Q24 volume scaling so `1%` is audible and transitions have zero clicks or playback interruption)
+  - **Press:** smoothly increases volume by `+5%` (up to `100%`)
+  - **Hold ≥ 3 seconds:** smoothly fades volume down to `0%` while the song keeps playing
 
 ## Quick-Start Runbook (Flash Any Audio File)
 
