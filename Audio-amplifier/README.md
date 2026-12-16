@@ -1,6 +1,6 @@
 # EvaPulse — Audio Playback (MAX98357A I2S)
 
-Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Class-D amplifier.
+Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Class-D mono amplifier, with automatic track looping and `BOOT` button pause/resume.
 
 ## Current DevKit V1 Wiring
 
@@ -12,6 +12,28 @@ Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Clas
 | `VIN` | `5V` / `VIN` | Power |
 | `GND` | `GND` | Common ground |
 
-## Providing Audio (`music.h`)
+- **Onboard `BOOT` button (`GPIO 0` on ESP32/S3, `GPIO 9` on ESP32-C3):** press to pause/resume playback.
+- **Speaker gain:** capped at `0.25` in `Audio-amplifier.ino` to protect the `0.5W` prototype speaker.
 
-`music.h` is ignored in Git to avoid committing large binary MP3 arrays. To build locally, generate `Audio-amplifier/music.h` defining `const unsigned char music_mp3[] PROGMEM = { ... };` (for example with `xxd -i track.mp3 > music.h` and renaming the array to `music_mp3`), or swap to an `.incbin` blob in the upcoming AV integration pass.
+## Quick-Start Runbook (Flash Any Audio File)
+
+### Step 1 — Convert & Install the Audio File
+Drop any `.m4a`, `.mp3`, `.wav`, `.ogg`, or `.flac` track into `AudioFile/` and run `convert_audio.py`:
+
+```powershell
+python "Audio-amplifier\convert_audio.py" "AudioFile\<YOUR_AUDIO_FILE>" --install
+```
+
+**What this does automatically:**
+1. Transcodes to **mono MP3** (`44.1 kHz`), auto-stepping bitrate down (`96 → 80 → 64 → ... kbps`) until the track fits inside `--max-kb 2400` (~2.34 MB, safe inside the 3 MB `Huge APP` partition).
+2. Writes `Audio-amplifier/src/music.mp3`, `Audio-amplifier/src/music_blob.S` (GNU `.incbin` with SHA-256 cache-busting comment for fast Arduino builds), and `Audio-amplifier/music_data.h`.
+
+*(All generated audio binaries and blobs are excluded via `.gitignore`.)*
+
+### Step 2 — Compile & Flash (`Huge APP` Partition Required)
+```powershell
+$cli = "C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
+& $cli compile --upload -p COM5 `
+  --fqbn esp32:esp32:esp32:PartitionScheme=huge_app `
+  "C:\Users\const\Documents\Arduino\Project EvaBox\Audio-amplifier"
+```
