@@ -13,9 +13,9 @@
     MAX98357A VIN  -> 5V / VIN
     MAX98357A GND  -> GND
     BOOT Button    -> Onboard BOOT (GPIO 0 on ESP32/S3, GPIO 9 on ESP32-C3)
-      - Single press:     Volume +5% (up to 100%)
-      - Double press:     Volume -5% (down to 0%)
-      - Hold >= 4 sec:    Reset volume to 5%
+      - Starts at:        1% volume
+      - Press:            Smoothly increases volume by +5% (up to 100%)
+      - Hold >= 3 sec:    Smoothly fades volume down to 0% (song keeps playing)
 
   To load a new audio file:
     python Audio-amplifier/convert_audio.py "AudioFile/track.m4a" --install
@@ -37,42 +37,104 @@
 #define BOOT_BTN_PIN 0
 #endif
 
-static constexpr int VOLUME_INIT_PCT  = 25;   // Safe default for 0.5W prototype speaker
-static constexpr int VOLUME_RESET_PCT = 5;
+static constexpr int VOLUME_INIT_PCT  = 1;
+static constexpr int VOLUME_RESET_PCT = 0;
 static constexpr int VOLUME_STEP_PCT  = 5;
-static constexpr int VOLUME_MIN_PCT   = 0;
 static constexpr int VOLUME_MAX_PCT   = 100;
 
-static constexpr uint32_t BTN_DEBOUNCE_MS      = 35;
-static constexpr uint32_t BTN_DOUBLE_CLICK_MS  = 350;
-static constexpr uint32_t BTN_HOLD_RESET_MS    = 4000;
+static constexpr uint32_t BTN_DEBOUNCE_MS   = 35;
+static constexpr uint32_t BTN_HOLD_RESET_MS = 3000;
+static constexpr uint32_t RAMP_UP_MS        = 250;
+static constexpr uint32_t RAMP_RESET_MS     = 400;
+
+// High-resolution (Q24) per-sample volume ramper built on AudioOutputI2S.
+// Avoids ESP8266Audio's coarse 6-bit gainF2P6 (which truncates 1% to 0 and
+// causes audible steps/clicks during volume changes).
+class SmoothVolumeI2S : public AudioOutputI2S {
+public:
+  static constexpr int32_t Q24_ONE = 1 << 24;
+
+  void setInitialPercent(int pct) {
+    int32_t q = pctToQ24(pct);
+    curGainQ24_ = q;
+    targetGainQ24_ = q;
+    rampStepQ24_ = 1;
+  }
+
+  void rampToPercent(int pct, uint32_t rampMs) {
+    int32_t target = pctToQ24(pct);
+    targetGainQ24_ = target;
+    int32_t delta = target - curGainQ24_;
+    if (delta < 0) delta = -delta;
+    uint32_t rate = (hertz > 0) ? hertz : MUSIC_SAMPLE_HZ;
+    int32_t samples = (int32_t)((rate * rampMs) / 1000UL);
+    if (samples < 1) samples = 1;
+    int32_t step = delta / samples;
+    rampStepQ24_ = (step > 0) ? step : 1;
+  }
+
+  bool ConsumeSample(int16_t sample[2]) override {
+    int32_t gainQ15 = curGainQ24_ >> 9; // 0..32768 (32768 == 1.0)
+    int16_t scaled[2];
+    scaled[0] = scaleSample(sample[0], gainQ15);
+    scaled[1] = scaleSample(sample[1], gainQ15);
+
+    if (!AudioOutputI2S::ConsumeSample(scaled)) {
+      return false;
+    }
+
+    // Advance smooth ramp only for samples actually accepted into I2S DMA
+    if (curGainQ24_ < targetGainQ24_) {
+      curGainQ24_ += rampStepQ24_;
+      if (curGainQ24_ > targetGainQ24_) curGainQ24_ = targetGainQ24_;
+    } else if (curGainQ24_ > targetGainQ24_) {
+      curGainQ24_ -= rampStepQ24_;
+      if (curGainQ24_ < targetGainQ24_) curGainQ24_ = targetGainQ24_;
+    }
+    return true;
+  }
+
+private:
+  static int32_t pctToQ24(int pct) {
+    if (pct <= 0) return 0;
+    if (pct >= 100) return Q24_ONE;
+    return (int32_t)(((int64_t)pct * Q24_ONE) / 100);
+  }
+
+  static inline int16_t scaleSample(int16_t s, int32_t gainQ15) {
+    int32_t v = ((int32_t)s * gainQ15) >> 15;
+    if (v < -32767) return -32767;
+    if (v > 32767) return 32767;
+    return (int16_t)v;
+  }
+
+  int32_t curGainQ24_ = 0;
+  int32_t targetGainQ24_ = 0;
+  int32_t rampStepQ24_ = 1;
+};
 
 static AudioGeneratorMP3 *mp3 = nullptr;
 static AudioFileSourcePROGMEM *file = nullptr;
-static AudioOutputI2S *out = nullptr;
+static SmoothVolumeI2S *out = nullptr;
 
 static int volumePercent = VOLUME_INIT_PCT;
 static uint32_t loopCount = 0;
 
-// Debounced button gesture state
+// Debounced button state (no blocking, never interrupts MP3 decode)
 static bool lastRawDown = false;
 static bool stableDown = false;
 static uint32_t lastDebounceMs = 0;
 static uint32_t pressStartMs = 0;
-static uint32_t lastReleaseMs = 0;
 static bool holdTriggered = false;
-static bool pendingSingleClick = false;
-static bool isSecondPress = false;
 
-static void applyVolume(int newPct, const char *reason) {
-  if (newPct < VOLUME_MIN_PCT) newPct = VOLUME_MIN_PCT;
+static void setVolumeSmooth(int newPct, uint32_t rampMs, const char *reason) {
+  if (newPct < 0) newPct = 0;
   if (newPct > VOLUME_MAX_PCT) newPct = VOLUME_MAX_PCT;
   volumePercent = newPct;
-  float gain = volumePercent / 100.0f;
   if (out) {
-    out->SetGain(gain);
+    out->rampToPercent(volumePercent, rampMs);
   }
-  Serial.printf("[%s] Volume: %d%% (gain=%.2f)\n", reason, volumePercent, gain);
+  Serial.printf("[%s] Target volume: %d%%\n", reason, volumePercent);
 }
 
 static void handleBootButton(uint32_t now) {
@@ -85,41 +147,21 @@ static void handleBootButton(uint32_t now) {
   if ((now - lastDebounceMs) >= BTN_DEBOUNCE_MS && rawDown != stableDown) {
     stableDown = rawDown;
     if (stableDown) {
-      // Button pressed
       pressStartMs = now;
       holdTriggered = false;
-      if (pendingSingleClick && (now - lastReleaseMs) <= BTN_DOUBLE_CLICK_MS) {
-        pendingSingleClick = false;
-        isSecondPress = true;
-      } else {
-        isSecondPress = false;
-      }
     } else {
-      // Button released
-      if (holdTriggered) {
-        holdTriggered = false;
-      } else if (isSecondPress) {
-        isSecondPress = false;
-        applyVolume(volumePercent - VOLUME_STEP_PCT, "DOUBLE PRESS -5%");
-      } else {
-        pendingSingleClick = true;
-        lastReleaseMs = now;
+      // Short press released (< 3s): step volume up smoothly
+      if (!holdTriggered) {
+        setVolumeSmooth(volumePercent + VOLUME_STEP_PCT, RAMP_UP_MS, "PRESS +5%");
       }
+      holdTriggered = false;
     }
   }
 
-  // Trigger hold-reset immediately once held >= 4 seconds
+  // Long hold >= 3s: smoothly fade volume to 0% without stopping the track
   if (stableDown && !holdTriggered && (now - pressStartMs) >= BTN_HOLD_RESET_MS) {
     holdTriggered = true;
-    pendingSingleClick = false;
-    isSecondPress = false;
-    applyVolume(VOLUME_RESET_PCT, "HOLD >=4s RESET");
-  }
-
-  // Commit single press once the double-click window expires
-  if (!stableDown && pendingSingleClick && (now - lastReleaseMs) >= BTN_DOUBLE_CLICK_MS) {
-    pendingSingleClick = false;
-    applyVolume(volumePercent + VOLUME_STEP_PCT, "SINGLE PRESS +5%");
+    setVolumeSmooth(VOLUME_RESET_PCT, RAMP_RESET_MS, "HOLD >=3s RESET");
   }
 }
 
@@ -152,7 +194,7 @@ void setup() {
   Serial.println("=== EvaPulse I2S Audio Player (MAX98357A) ===");
   Serial.printf("Pins: BCLK=%d LRC=%d DIN=%d | Initial Volume=%d%%\n",
                 I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DIN_PIN, volumePercent);
-  Serial.printf("BOOT button (GPIO %d): 1x press = +5%%, 2x press = -5%%, hold >=4s = reset to 5%%\n",
+  Serial.printf("BOOT button (GPIO %d): press = +5%% (smooth), hold >=3s = fade to 0%%\n",
                 BOOT_BTN_PIN);
 
   pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
@@ -161,9 +203,10 @@ void setup() {
   stableDown = initialDown;
   lastDebounceMs = millis();
 
-  out = new AudioOutputI2S();
+  out = new SmoothVolumeI2S();
   out->SetPinout(I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DIN_PIN);
-  out->SetGain(volumePercent / 100.0f);
+  out->SetGain(1.0f); // Unity base gain; SmoothVolumeI2S handles Q24 per-sample volume
+  out->setInitialPercent(volumePercent);
 
   startTrack();
 }
