@@ -1,6 +1,6 @@
 # EvaPulse — Audio Playback (MAX98357A I2S)
 
-Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Class-D mono amplifier, with automatic track looping and `BOOT` button pause/resume.
+Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Class-D mono amplifier, with automatic track looping and `BOOT` button volume controls.
 
 ## Current DevKit V1 Wiring
 
@@ -12,8 +12,11 @@ Prototype I2S MP3 playback sketch using `ESP8266Audio` and a `MAX98357A` 3W Clas
 | `VIN` | `5V` / `VIN` | Power |
 | `GND` | `GND` | Common ground |
 
-- **Onboard `BOOT` button (`GPIO 0` on ESP32/S3, `GPIO 9` on ESP32-C3):** press to pause/resume playback.
-- **Speaker gain:** capped at `0.25` in `Audio-amplifier.ino` to protect the `0.5W` prototype speaker.
+- **Onboard `BOOT` button (`GPIO 0` on ESP32/S3, `GPIO 9` on ESP32-C3):**
+  - **Single press:** increase volume by `+5%` (up to `100%`)
+  - **Double press:** decrease volume by `-5%` (down to `0%`)
+  - **Hold ≥ 4 seconds:** reset volume back to `5%`
+- **Initial speaker gain:** starts at `25%` (`0.25`) to protect the `0.5W` prototype speaker.
 
 ## Quick-Start Runbook (Flash Any Audio File)
 
