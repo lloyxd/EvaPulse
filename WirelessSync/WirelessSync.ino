@@ -1,24 +1,29 @@
 /*
-  EvaPulse — Wi-Fi & BLE Media Transfer Testbench
-  Target: ESP32 DevKit V1 / ESP32-S3 / ESP32-C3 (modular, no external libraries)
+  EvaPulse — Wi-Fi & BLE Media Transfer + Live 1.44" TFT Playback
+  Target: ESP32 DevKit V1 + KMR1441_SPI V2 (ST7735S 128x128)
+          (modular pins so it scales cleanly to ESP32-S3 + ST7789V)
 
   ARDUINO IDE SETTINGS REQUIRED (ESP32 DevKit V1 — 4MB Flash):
     Tools -> Board            -> ESP32 Dev Module
     Tools -> Partition Scheme -> Huge APP (3MB No OTA/1MB SPIFFS)
 
-  What this sketch tests:
-    1. Wi-Fi HTTP streaming upload -> LittleFS (/media/<name>) with SHA-256 verification
-       - Starts SoftAP "EvaPulse-Sync" (pass: evapulse123) at http://192.168.4.1
-       - Optional STA mode (home Wi-Fi) + mDNS at http://evapulse.local
-       - Built-in web UI at http://192.168.4.1 for phone/PC browser uploads
-    2. BLE GATT file transfer -> LittleFS (/media/<name>) with SHA-256 verification
-       - Advertises as "EvaPulse-Sync" (BLE 4.2/5.0 — works on ESP32 and ESP32-S3)
-       - Uses RAM ring buffer + windowed ACK flow control so flash writes never
-         stall the BLE stack
-       - Supports BLE Wi-Fi provisioning ("WIFI:<ssid>\t<pass>")
+  Display Wiring (ESP32 DevKit V1 — KMR1441_SPI V2):
+    VCC   -> VIN (5V)
+    GND   -> GND
+    CS    -> GPIO 5
+    RESET -> GPIO 4
+    A0/DC -> GPIO 2
+    SDA   -> GPIO 23 (MOSI)
+    SCK   -> GPIO 18 (SCLK)
+    LED   -> 3V3
+    BOOT  -> GPIO 0 (press to cycle playable .evav/.jpg files in /media)
+
+  Supported Playable Media in LittleFS (/media/):
+    - .evav  Self-contained EvaPulse MJPEG container (16-byte header + frame offsets + JPEGs)
+    - .jpg / .jpeg  Baseline 128x128 JPEG still image
 
   Serial commands (115200 baud):
-    status              Show Wi-Fi, BLE, heap, and LittleFS status
+    status              Show Wi-Fi, BLE, heap, playback, and LittleFS status
     files               List files in /media with sizes
     wifi <ssid> <pass>  Save & connect to home Wi-Fi (STA + mDNS)
     clearwifi           Forget saved home Wi-Fi credentials
@@ -28,6 +33,10 @@
 #include <Arduino.h>
 #include <FS.h>
 #include <LittleFS.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+#include <JPEGDEC.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -39,6 +48,36 @@
 #include <mbedtls/sha256.h>
 
 // ---------------------------------------------------------------------------
+// Modular Board Pin Map (ESP32 DevKit V1 vs ESP32-S3)
+// ---------------------------------------------------------------------------
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  #define TFT_SCLK     12
+  #define TFT_MOSI     11
+  #define TFT_CS       10
+  #define TFT_DC        9
+  #define TFT_RST       8
+  #define BOOT_BTN_PIN  0
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+  #define TFT_SCLK      4
+  #define TFT_MOSI      6
+  #define TFT_CS        7
+  #define TFT_DC        2
+  #define TFT_RST       3
+  #define BOOT_BTN_PIN  9
+#else
+  #define TFT_SCLK     18
+  #define TFT_MOSI     23
+  #define TFT_CS        5
+  #define TFT_DC        2
+  #define TFT_RST       4
+  #define BOOT_BTN_PIN  0
+#endif
+
+#define TFT_SPI_HZ   8000000UL
+#define SCREEN_W     128
+#define SCREEN_H     128
+
+// ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
 static constexpr char DEVICE_NAME[]   = "EvaPulse-Sync";
@@ -47,18 +86,66 @@ static constexpr char AP_PASS[]       = "evapulse123";
 static constexpr char MDNS_HOST[]     = "evapulse";
 static constexpr char MEDIA_DIR[]     = "/media";
 
-// Reserve a small cushion so LittleFS metadata updates never fail mid-write.
 static constexpr size_t FS_SAFETY_MARGIN_BYTES = 16384;
 
 // BLE GATT UUIDs (EvaPulse Sync Service)
-static constexpr char BLE_SERVICE_UUID[] = "e7a00001-5055-4c53-4500-000000000001";
+static constexpr char BLE_SERVICE_UUID[]   = "e7a00001-5055-4c53-4500-000000000001";
 static constexpr char BLE_CTRL_CHAR_UUID[] = "e7a00002-5055-4c53-4500-000000000001";
 static constexpr char BLE_DATA_CHAR_UUID[] = "e7a00003-5055-4c53-4500-000000000001";
 
-// BLE ring buffer + windowed flow control (kept in RAM; drained in loop())
-static constexpr size_t BLE_RING_SIZE    = 4096;
-static constexpr size_t BLE_WINDOW_BYTES = 2048;
-static constexpr size_t BLE_DRAIN_CHUNK  = 512;
+// BLE ring buffer + windowed flow control (plenty of RAM in dedicated BLE mode)
+static constexpr size_t BLE_RING_SIZE    = 16384;
+static constexpr size_t BLE_WINDOW_BYTES = 8192;
+static constexpr size_t BLE_DRAIN_CHUNK  = 2048;
+
+enum RadioMode {
+  RADIO_BLE = 0,
+  RADIO_WIFI = 1
+};
+
+static RadioMode radioMode = RADIO_BLE;
+static bool pendingReboot = false;
+static uint32_t rebootAtMs = 0;
+
+// ---------------------------------------------------------------------------
+// Display Driver (KMR1441_SPI V2 — ST7735S 128x128)
+// ---------------------------------------------------------------------------
+class SlowST7735 : public Adafruit_ST7735 {
+public:
+  SlowST7735(int16_t cs, int16_t dc, int16_t rst, uint32_t hz)
+      : Adafruit_ST7735(cs, dc, rst), hz_(hz) {}
+
+  void setRotationKMR(uint8_t r) {
+    setRotation(r);
+    switch (r & 3) {
+      case 0: _xstart = 0;  _ystart = 32; break;
+      case 1: _xstart = 32; _ystart = 0;  break;
+      case 2: _xstart = 0;  _ystart = 0;  break;
+      case 3: _xstart = 0;  _ystart = 0;  break;
+    }
+  }
+
+  void clearAllGRAM() {
+    uint8_t oldX = _xstart, oldY = _ystart;
+    _xstart = 0;
+    _ystart = 0;
+    startWrite();
+    setAddrWindow(0, 0, 128, 160);
+    writeColor(ST77XX_BLACK, 128UL * 160UL);
+    endWrite();
+    _xstart = oldX;
+    _ystart = oldY;
+  }
+
+protected:
+  void begin(uint32_t) override { Adafruit_ST7735::begin(hz_); }
+
+private:
+  uint32_t hz_;
+};
+
+static SlowST7735 tft(TFT_CS, TFT_DC, TFT_RST, TFT_SPI_HZ);
+static JPEGDEC jpeg;
 
 // ---------------------------------------------------------------------------
 // Globals
@@ -74,6 +161,353 @@ static BLECharacteristic *bleCtrlChar = nullptr;
 static BLECharacteristic *bleDataChar = nullptr;
 static volatile bool bleConnected = false;
 static bool bleAdvertisingRestart = false;
+
+// ---------------------------------------------------------------------------
+// Playback Engine (.evav video & .jpg still image directly from LittleFS)
+// ---------------------------------------------------------------------------
+enum PlayMode {
+  PLAY_NONE = 0,
+  PLAY_EVAV,
+  PLAY_JPG
+};
+
+struct EvavSlice {
+  File *file;
+  uint32_t baseOffset;
+  int32_t length;
+};
+
+struct PlayerState {
+  PlayMode mode = PLAY_NONE;
+  String activeName;
+  File file;
+  uint16_t width = SCREEN_W;
+  uint16_t height = SCREEN_H;
+  uint16_t fps = 12;
+  uint32_t frameCount = 0;
+  uint32_t currentFrame = 0;
+  uint32_t frameIntervalMs = 83;
+  uint32_t nextFrameMs = 0;
+  bool stillDrawn = false;
+};
+
+static PlayerState player;
+
+static bool bootLastRaw = false;
+static bool bootStable = false;
+static uint32_t bootDebounceMs = 0;
+static uint32_t bootPressMs = 0;
+static bool bootHoldHandled = false;
+
+static void switchRadioMode(RadioMode nextMode) {
+  prefs.begin("evapulse", false);
+  prefs.putString("radio_mode", (nextMode == RADIO_WIFI) ? "wifi" : "ble");
+  prefs.end();
+  Serial.printf("[SYS] Switching radio mode -> %s (rebooting...)\n",
+                (nextMode == RADIO_WIFI) ? "WIFI" : "BLE");
+  pendingReboot = true;
+  rebootAtMs = millis() + 350;
+}
+
+static bool isPlayableName(const String &name) {
+  String lower = name;
+  lower.toLowerCase();
+  return lower.endsWith(".evav") || lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+}
+
+static String activeIpString() {
+  if (radioMode != RADIO_WIFI) return "BLE-mode";
+  if (staConnected && WiFi.status() == WL_CONNECTED) {
+    return WiFi.localIP().toString();
+  }
+  return WiFi.softAPIP().toString();
+}
+
+static void showStatusScreen(const char *heading, const String &line1,
+                             const String &line2 = "", uint16_t accent = ST77XX_CYAN) {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.fillRect(0, 0, SCREEN_W, 18, accent);
+  tft.setTextWrap(false);
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_BLACK);
+  tft.setCursor(4, 5);
+  tft.print(heading);
+
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextWrap(true);
+  tft.setCursor(4, 26);
+  tft.println(line1);
+  if (!line2.isEmpty()) {
+    tft.setTextColor(0xAD55);  // soft gray
+    tft.setCursor(4, 60);
+    tft.println(line2);
+  }
+  if (radioMode == RADIO_WIFI) {
+    tft.setTextColor(ST77XX_GREEN);
+    tft.setCursor(4, 98);
+    tft.print("WiFi: ");
+    tft.println(activeIpString());
+  } else {
+    tft.setTextColor(ST77XX_MAGENTA);
+    tft.setCursor(4, 98);
+    tft.print("BLE: ");
+    tft.print(bleConnected ? "connected" : "ready");
+  }
+  tft.setTextColor(0x7BEF);
+  tft.setCursor(4, 114);
+  tft.print("Hold BOOT: switch");
+}
+
+static int jpegDrawCallback(JPEGDRAW *pDraw) {
+  int dstX = pDraw->x;
+  int dstY = pDraw->y;
+  int w = pDraw->iWidthUsed;
+  int h = pDraw->iHeight;
+  int stride = pDraw->iWidth;
+
+  if (dstX >= SCREEN_W || dstY >= SCREEN_H || w <= 0 || h <= 0) return 1;
+  if (dstX + w > SCREEN_W) w = SCREEN_W - dstX;
+  if (dstY + h > SCREEN_H) h = SCREEN_H - dstY;
+
+  tft.startWrite();
+  tft.setAddrWindow(dstX, dstY, w, h);
+  if (w == stride) {
+    tft.writePixels(pDraw->pPixels, (uint32_t)w * (uint32_t)h, true, false);
+  } else {
+    for (int row = 0; row < h; row++) {
+      tft.writePixels(&pDraw->pPixels[row * stride], (uint32_t)w, true, false);
+    }
+  }
+  tft.endWrite();
+  return 1;
+}
+
+static int32_t evavRead(JPEGFILE *pFile, uint8_t *pBuf, int32_t iLen) {
+  EvavSlice *s = (EvavSlice *)pFile->fHandle;
+  int32_t remain = s->length - pFile->iPos;
+  if (remain <= 0) return 0;
+  if (iLen > remain) iLen = remain;
+  size_t n = s->file->read(pBuf, (size_t)iLen);
+  pFile->iPos += (int32_t)n;
+  return (int32_t)n;
+}
+
+static int32_t evavSeek(JPEGFILE *pFile, int32_t iPosition) {
+  EvavSlice *s = (EvavSlice *)pFile->fHandle;
+  if (iPosition < 0) iPosition = 0;
+  if (iPosition > s->length) iPosition = s->length;
+  s->file->seek(s->baseOffset + (uint32_t)iPosition);
+  pFile->iPos = iPosition;
+  return iPosition;
+}
+
+static void evavClose(void *pHandle) {
+  (void)pHandle;
+}
+
+static void stopPlayback() {
+  if (player.file) {
+    player.file.close();
+  }
+  player.mode = PLAY_NONE;
+  player.activeName = "";
+  player.frameCount = 0;
+  player.currentFrame = 0;
+  player.stillDrawn = false;
+}
+
+static uint16_t readU16LE(const uint8_t *p) {
+  return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t readU32LE(const uint8_t *p) {
+  return (uint32_t)p[0] |
+         ((uint32_t)p[1] << 8) |
+         ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
+
+static bool startPlayback(const String &shortName) {
+  stopPlayback();
+  if (!isPlayableName(shortName)) {
+    return false;
+  }
+
+  String path = String(MEDIA_DIR) + "/" + shortName;
+  File f = LittleFS.open(path, FILE_READ);
+  if (!f) {
+    Serial.printf("[PLAY] Failed to open %s\n", path.c_str());
+    return false;
+  }
+
+  String lower = shortName;
+  lower.toLowerCase();
+
+  if (lower.endsWith(".evav")) {
+    uint8_t hdr[16];
+    if (f.read(hdr, sizeof(hdr)) != sizeof(hdr) ||
+        hdr[0] != 'E' || hdr[1] != 'V' || hdr[2] != 'A' || hdr[3] != 'V') {
+      Serial.printf("[PLAY] Invalid EVAV header in %s\n", shortName.c_str());
+      f.close();
+      return false;
+    }
+
+    uint16_t version = readU16LE(hdr + 4);
+    uint16_t w = readU16LE(hdr + 6);
+    uint16_t h = readU16LE(hdr + 8);
+    uint16_t fps = readU16LE(hdr + 10);
+    uint32_t count = readU32LE(hdr + 12);
+    if (version != 1 || count == 0) {
+      Serial.printf("[PLAY] Unsupported EVAV v%u frames=%lu\n",
+                    (unsigned)version, (unsigned long)count);
+      f.close();
+      return false;
+    }
+
+    player.file = f;
+    player.mode = PLAY_EVAV;
+    player.activeName = shortName;
+    player.width = w;
+    player.height = h;
+    player.fps = (fps > 0) ? fps : 12;
+    player.frameCount = count;
+    player.currentFrame = 0;
+    player.frameIntervalMs = 1000UL / player.fps;
+    player.nextFrameMs = millis();
+
+    tft.fillScreen(ST77XX_BLACK);
+    Serial.printf("[PLAY] EVAV started: %s (%ux%u @ %u fps, %lu frames)\n",
+                  shortName.c_str(), (unsigned)w, (unsigned)h,
+                  (unsigned)player.fps, (unsigned long)count);
+    return true;
+  }
+
+  // .jpg / .jpeg still image
+  player.file = f;
+  player.mode = PLAY_JPG;
+  player.activeName = shortName;
+  player.stillDrawn = false;
+  tft.fillScreen(ST77XX_BLACK);
+  Serial.printf("[PLAY] JPEG started: %s (%u B)\n", shortName.c_str(), (unsigned)f.size());
+  return true;
+}
+
+static bool startAnyPlayable(const String &afterName = "") {
+  File dir = LittleFS.open(MEDIA_DIR);
+  if (!dir || !dir.isDirectory()) return false;
+
+  String firstPlayable;
+  String nextPlayable;
+  bool seenAfter = afterName.isEmpty();
+
+  File entry = dir.openNextFile();
+  while (entry) {
+    String raw = entry.name();
+    entry.close();
+    int slash = raw.lastIndexOf('/');
+    String name = (slash >= 0) ? raw.substring(slash + 1) : raw;
+    if (isPlayableName(name)) {
+      if (firstPlayable.isEmpty()) firstPlayable = name;
+      if (seenAfter && nextPlayable.isEmpty() && name != afterName) {
+        nextPlayable = name;
+      }
+      if (name == afterName) {
+        seenAfter = true;
+      }
+    }
+    entry = dir.openNextFile();
+  }
+  dir.close();
+
+  String chosen = !nextPlayable.isEmpty() ? nextPlayable : firstPlayable;
+  if (chosen.isEmpty()) {
+    stopPlayback();
+    showStatusScreen("EvaPulse Sync", "Ready for media", "Upload .evav or .jpg");
+    return false;
+  }
+  return startPlayback(chosen);
+}
+
+static void renderNextFrame() {
+  if (player.mode == PLAY_NONE || !player.file) return;
+
+  if (player.mode == PLAY_JPG) {
+    if (player.stillDrawn) return;
+    EvavSlice slice{&player.file, 0, (int32_t)player.file.size()};
+    player.file.seek(0);
+    if (jpeg.open(&slice, slice.length, evavClose, evavRead, evavSeek, jpegDrawCallback)) {
+      jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
+      int offX = max(0, (SCREEN_W - jpeg.getWidth()) / 2);
+      int offY = max(0, (SCREEN_H - jpeg.getHeight()) / 2);
+      jpeg.decode(offX, offY, 0);
+      jpeg.close();
+    } else {
+      Serial.printf("[PLAY] JPEG decode failed (err=%d)\n", jpeg.getLastError());
+    }
+    player.stillDrawn = true;
+    return;
+  }
+
+  if (player.mode == PLAY_EVAV) {
+    uint32_t now = millis();
+    if ((int32_t)(now - player.nextFrameMs) < 0) return;
+    player.nextFrameMs = now + player.frameIntervalMs;
+
+    uint32_t tablePos = 16UL + player.currentFrame * 4UL;
+    uint8_t offBuf[8];
+    if (!player.file.seek(tablePos) || player.file.read(offBuf, 8) != 8) {
+      player.currentFrame = 0;
+      return;
+    }
+
+    uint32_t startOff = readU32LE(offBuf);
+    uint32_t endOff = readU32LE(offBuf + 4);
+    if (endOff > startOff) {
+      int32_t frameLen = (int32_t)(endOff - startOff);
+      EvavSlice slice{&player.file, startOff, frameLen};
+      if (player.file.seek(startOff) &&
+          jpeg.open(&slice, frameLen, evavClose, evavRead, evavSeek, jpegDrawCallback)) {
+        jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
+        jpeg.decode(0, 0, 0);
+        jpeg.close();
+      }
+    }
+
+    player.currentFrame++;
+    if (player.currentFrame >= player.frameCount) {
+      player.currentFrame = 0;
+    }
+  }
+}
+
+static void pollBootButton() {
+  uint32_t now = millis();
+  bool raw = (digitalRead(BOOT_BTN_PIN) == LOW);
+  if (raw != bootLastRaw) {
+    bootLastRaw = raw;
+    bootDebounceMs = now;
+  }
+  if ((now - bootDebounceMs) >= 35 && raw != bootStable) {
+    bootStable = raw;
+    if (bootStable) {
+      bootPressMs = now;
+      bootHoldHandled = false;
+    } else {
+      if (!bootHoldHandled) {
+        startAnyPlayable(player.activeName);
+      }
+      bootHoldHandled = false;
+    }
+  }
+  if (bootStable && !bootHoldHandled && (now - bootPressMs) >= 1500) {
+    bootHoldHandled = true;
+    RadioMode nextMode = (radioMode == RADIO_WIFI) ? RADIO_BLE : RADIO_WIFI;
+    showStatusScreen("Switching Mode",
+                     (nextMode == RADIO_WIFI) ? "Starting Wi-Fi..." : "Starting BLE...",
+                     "", ST77XX_YELLOW);
+    switchRadioMode(nextMode);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Helpers: SHA-256, filename sanitization, LittleFS accounting
@@ -111,7 +545,6 @@ static String sanitizeFilename(const String &raw) {
     }
   }
 
-  // Prevent hidden files, empty names, or path tricks
   while (clean.startsWith(".")) clean.remove(0, 1);
   if (clean.length() > 60) {
     int dot = clean.lastIndexOf('.');
@@ -133,10 +566,8 @@ static size_t fsFreeBytes() {
 }
 
 static size_t fsAvailableForFile(const String &finalPath) {
-  size_t avail = fsFreeBytes();
-  // Replacing an existing file frees its current size after rename (temp still
-  // needs room during atomic write unless deleted first; caller handles policy).
   (void)finalPath;
+  size_t avail = fsFreeBytes();
   return (avail > FS_SAFETY_MARGIN_BYTES) ? (avail - FS_SAFETY_MARGIN_BYTES) : 0;
 }
 
@@ -154,7 +585,7 @@ static String computeFileSha256(const String &path, size_t *outSize = nullptr) {
   mbedtls_sha256_init(&ctx);
   mbedtls_sha256_starts(&ctx, 0);
 
-  uint8_t buf[1024];
+  uint8_t buf[512];
   size_t total = 0;
   while (f.available()) {
     size_t n = f.read(buf, sizeof(buf));
@@ -173,10 +604,10 @@ static String computeFileSha256(const String &path, size_t *outSize = nullptr) {
 }
 
 static bool clearAllMediaFiles() {
+  stopPlayback();
   File dir = LittleFS.open(MEDIA_DIR);
   if (!dir || !dir.isDirectory()) return false;
 
-  // Collect paths first so deleting while iterating cannot skip entries
   String paths[32];
   int count = 0;
   File entry = dir.openNextFile();
@@ -192,14 +623,8 @@ static bool clearAllMediaFiles() {
   for (int i = 0; i < count; i++) {
     LittleFS.remove(paths[i]);
   }
+  showStatusScreen("EvaPulse Sync", "Storage cleared", "Upload .evav or .jpg");
   return true;
-}
-
-static String activeIpString() {
-  if (staConnected && WiFi.status() == WL_CONNECTED) {
-    return WiFi.localIP().toString();
-  }
-  return WiFi.softAPIP().toString();
 }
 
 // ---------------------------------------------------------------------------
@@ -269,13 +694,14 @@ static bool bleRingPush(const uint8_t *data, size_t len) {
     portEXIT_CRITICAL(&bleRingMux);
     return false;
   }
-  size_t first = min(len, BLE_RING_SIZE - bleRingHead);
-  memcpy(bleRing + bleRingHead, data, first);
+  size_t head = bleRingHead;
+  size_t first = min(len, BLE_RING_SIZE - head);
+  memcpy(bleRing + head, data, first);
   if (len > first) {
     memcpy(bleRing, data + first, len - first);
   }
-  bleRingHead = (bleRingHead + len) % BLE_RING_SIZE;
-  bleRingCount += len;
+  bleRingHead = (head + len) % BLE_RING_SIZE;
+  bleRingCount = bleRingCount + len;
   portEXIT_CRITICAL(&bleRingMux);
   return true;
 }
@@ -305,9 +731,7 @@ static void bleNotify(const String &msg) {
 }
 
 static void bleAbortTransfer(const char *reason, bool sendNotify) {
-  if (bleTx.file) {
-    bleTx.file.close();
-  }
+  if (bleTx.file) bleTx.file.close();
   if (bleTx.shaInit) {
     mbedtls_sha256_free(&bleTx.shaCtx);
     bleTx.shaInit = false;
@@ -322,6 +746,7 @@ static void bleAbortTransfer(const char *reason, bool sendNotify) {
   if (sendNotify) {
     bleNotify(String("ERR:") + reason);
   }
+  startAnyPlayable();
 }
 
 // ---------------------------------------------------------------------------
@@ -329,6 +754,9 @@ static void bleAbortTransfer(const char *reason, bool sendNotify) {
 // ---------------------------------------------------------------------------
 static bool connectSta(const String &ssid, const String &pass, uint32_t timeoutMs = 10000) {
   if (ssid.isEmpty()) return false;
+  WiFi.mode(WIFI_STA);
+  // Dedicated Wi-Fi mode (BLE off) -> full Wi-Fi speed with modem sleep disabled
+  WiFi.setSleep(false);
   Serial.printf("[WIFI] Connecting to STA \"%s\"...\n", ssid.c_str());
   WiFi.begin(ssid.c_str(), pass.c_str());
 
@@ -352,44 +780,43 @@ static bool connectSta(const String &ssid, const String &pass, uint32_t timeoutM
   }
 
   staConnected = false;
-  Serial.println("[WIFI] STA connect timed out (AP still active).");
+  Serial.println("[WIFI] STA connect timed out.");
   return false;
 }
 
 static void setupWifi() {
-  WiFi.mode(WIFI_AP_STA);
-  // ESP-IDF requires Wi-Fi modem sleep enabled for stable Wi-Fi + BLE radio coexistence
-  WiFi.setSleep(true);
-
-  bool apOk = WiFi.softAP(AP_SSID, AP_PASS);
-  Serial.printf("[WIFI] SoftAP %s: SSID=\"%s\" PASS=\"%s\" IP=%s\n",
-                apOk ? "ready" : "FAILED", AP_SSID, AP_PASS,
-                WiFi.softAPIP().toString().c_str());
-
   prefs.begin("evapulse", true);
   String savedSsid = prefs.getString("wifi_ssid", "");
   String savedPass = prefs.getString("wifi_pass", "");
   prefs.end();
 
   if (!savedSsid.isEmpty()) {
-    connectSta(savedSsid, savedPass, 8000);
-  } else {
-    if (MDNS.begin(MDNS_HOST)) {
-      MDNS.addService("http", "tcp", 80);
-      Serial.printf("[WIFI] mDNS active on AP: http://%s.local\n", MDNS_HOST);
+    if (connectSta(savedSsid, savedPass, 10000)) {
+      return;
     }
+  }
+
+  WiFi.mode(WIFI_AP);
+  WiFi.setSleep(false);
+  bool apOk = WiFi.softAP(AP_SSID, AP_PASS);
+  Serial.printf("[WIFI] SoftAP %s: SSID=\"%s\" PASS=\"%s\" IP=%s\n",
+                apOk ? "ready" : "FAILED", AP_SSID, AP_PASS,
+                WiFi.softAPIP().toString().c_str());
+  if (MDNS.begin(MDNS_HOST)) {
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("[WIFI] mDNS active on AP: http://%s.local\n", MDNS_HOST);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Built-in Web UI (served at GET / for zero-install phone/PC upload testing)
+// Built-in Web UI (GET /)
 // ---------------------------------------------------------------------------
 static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EvaPulse Sync Test</title>
+<title>EvaPulse Sync & Play</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f1115; color: #e6e9ef; max-width: 640px; margin: 24px auto; padding: 0 16px; }
   h1 { font-size: 1.4rem; margin-bottom: 4px; }
@@ -406,7 +833,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
 </style>
 </head>
 <body>
-  <h1>EvaPulse Wi-Fi Transfer Test</h1>
+  <h1>EvaPulse Wi-Fi Sync &amp; Display</h1>
   <div id="info" class="muted">Loading device info...</div>
 
   <div class="card">
@@ -415,7 +842,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
       <button id="uploadBtn" onclick="uploadFile()">Upload via Wi-Fi</button>
     </div>
     <progress id="prog" value="0" max="100"></progress>
-    <pre id="log">Pick any image, video, or audio file (fits within free LittleFS space).</pre>
+    <pre id="log">Upload .evav videos or 128x128 .jpg images to play live on screen.</pre>
   </div>
 
   <div class="card">
@@ -438,7 +865,7 @@ const $ = id => document.getElementById(id);
 async function refreshAll() {
   const info = await fetch('/api/info').then(r => r.json());
   $('info').textContent =
-    `${info.chip} | IP: ${info.ip} | Free: ${(info.fs_free/1024).toFixed(1)} / ${(info.fs_total/1024).toFixed(1)} KB | BLE: ${info.ble_connected ? 'connected' : 'advertising'}`;
+    `${info.chip} | ${info.screen_w}x${info.screen_h} | IP: ${info.ip} | Free: ${(info.fs_free/1024).toFixed(1)}/${(info.fs_total/1024).toFixed(1)} KB | Playing: ${info.playing || 'none'}`;
 
   const data = await fetch('/api/files').then(r => r.json());
   const tb = $('files');
@@ -448,9 +875,11 @@ async function refreshAll() {
     return;
   }
   for (const f of data.files) {
+    const playable = /\.(evav|jpe?g)$/i.test(f.name);
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${f.name}</td><td>${(f.size/1024).toFixed(1)} KB</td>
       <td>
+        ${playable ? `<a href="#" onclick="playFile('${encodeURIComponent(f.name)}');return false;" style="color:#6ee7b7;margin-right:10px;">Play</a>` : ''}
         <a href="/api/download?name=${encodeURIComponent(f.name)}" style="color:#7ab0ff;margin-right:10px;">Download</a>
         <a href="#" onclick="delFile('${encodeURIComponent(f.name)}');return false;" style="color:#ff7b7b;">Delete</a>
       </td>`;
@@ -487,6 +916,11 @@ function uploadFile() {
   xhr.send(fd);
 }
 
+async function playFile(encName) {
+  await fetch('/api/play?name=' + encName, { method: 'POST' });
+  refreshAll();
+}
+
 async function delFile(encName) {
   await fetch('/api/files?name=' + encName, { method: 'DELETE' });
   refreshAll();
@@ -520,6 +954,9 @@ static void handleApiInfo() {
   String json = "{";
   json += "\"device\":\"" + String(DEVICE_NAME) + "\",";
   json += "\"chip\":\"" + String(ESP.getChipModel()) + "\",";
+  json += "\"screen_w\":" + String(SCREEN_W) + ",";
+  json += "\"screen_h\":" + String(SCREEN_H) + ",";
+  json += "\"playing\":\"" + player.activeName + "\",";
   json += "\"flash_bytes\":" + String(ESP.getFlashChipSize()) + ",";
   json += "\"free_heap\":" + String(ESP.getFreeHeap()) + ",";
   json += "\"fs_total\":" + String(LittleFS.totalBytes()) + ",";
@@ -533,6 +970,31 @@ static void handleApiInfo() {
   json += "\"ble_window\":" + String(BLE_WINDOW_BYTES);
   json += "}";
   server.send(200, "application/json", json);
+}
+
+static void handleApiPlay() {
+  sendCorsHeaders();
+  if (!server.hasArg("name")) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing name\"}");
+    return;
+  }
+  String name = sanitizeFilename(server.arg("name"));
+  bool ok = startPlayback(name);
+  server.send(ok ? 200 : 400, "application/json",
+              ok ? "{\"ok\":true,\"playing\":\"" + name + "\"}"
+                 : "{\"ok\":false,\"error\":\"cannot play file\"}");
+}
+
+static void handleApiMode() {
+  sendCorsHeaders();
+  String m = server.arg("m");
+  m.toLowerCase();
+  if (m != "ble" && m != "wifi") {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"use m=ble or m=wifi\"}");
+    return;
+  }
+  server.send(200, "application/json", "{\"ok\":true,\"mode\":\"" + m + "\",\"rebooting\":true}");
+  switchRadioMode((m == "wifi") ? RADIO_WIFI : RADIO_BLE);
 }
 
 static void handleApiFilesGet() {
@@ -582,12 +1044,18 @@ static void handleApiFilesDelete() {
     return;
   }
   String name = sanitizeFilename(server.arg("name"));
+  if (player.activeName == name) {
+    stopPlayback();
+  }
   String path = String(MEDIA_DIR) + "/" + name;
   if (!LittleFS.exists(path)) {
     server.send(404, "application/json", "{\"ok\":false,\"error\":\"not found\"}");
     return;
   }
   bool removed = LittleFS.remove(path);
+  if (removed && player.mode == PLAY_NONE) {
+    startAnyPlayable();
+  }
   server.send(removed ? 200 : 500, "application/json",
               removed ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"remove failed\"}");
 }
@@ -621,7 +1089,10 @@ static void handleApiUploadData() {
       return;
     }
 
+    // Pause TFT playback while writing flash so LittleFS writes stay fast & clean
+    stopPlayback();
     ensureMediaDir();
+
     String requestedName = server.hasArg("name") ? server.arg("name") : upload.filename;
     wifiUp.filename = sanitizeFilename(requestedName);
     wifiUp.finalPath = String(MEDIA_DIR) + "/" + wifiUp.filename;
@@ -634,17 +1105,16 @@ static void handleApiUploadData() {
     wifiUp.active = true;
     wifiUp.startMs = millis();
 
-    // Remove any existing copy first so re-uploading the same file doesn't require 2x flash
     if (LittleFS.exists(wifiUp.tmpPath)) LittleFS.remove(wifiUp.tmpPath);
     if (LittleFS.exists(wifiUp.finalPath)) LittleFS.remove(wifiUp.finalPath);
 
-    // Quick pre-check using Content-Length if present
     if (server.hasHeader("Content-Length")) {
       size_t clen = (size_t)server.header("Content-Length").toInt();
       if (clen > fsAvailableForFile(wifiUp.finalPath) + 4096) {
         wifiUp.active = false;
         wifiUp.error = "File too large for LittleFS free space (" + String(fsFreeBytes()) + " bytes free)";
         Serial.printf("[WIFI] Rejected %s: %s\n", wifiUp.filename.c_str(), wifiUp.error.c_str());
+        startAnyPlayable();
         return;
       }
     }
@@ -653,6 +1123,7 @@ static void handleApiUploadData() {
     if (!wifiUp.file) {
       wifiUp.active = false;
       wifiUp.error = "Failed to open LittleFS temp file";
+      startAnyPlayable();
       return;
     }
 
@@ -660,6 +1131,7 @@ static void handleApiUploadData() {
     mbedtls_sha256_starts(&wifiUp.shaCtx, 0);
     wifiUp.shaInit = true;
 
+    showStatusScreen("Wi-Fi Upload", wifiUp.filename, "Receiving...", ST77XX_BLUE);
     Serial.printf("[WIFI] Upload START: %s (free=%u B)\n",
                   wifiUp.filename.c_str(), (unsigned)fsFreeBytes());
   } else if (upload.status == UPLOAD_FILE_WRITE) {
@@ -710,6 +1182,11 @@ static void handleApiUploadData() {
     Serial.printf("[WIFI] Upload DONE: %s (%u B in %lu ms = %.1f KB/s) sha256=%s\n",
                   wifiUp.filename.c_str(), (unsigned)wifiUp.bytesWritten,
                   (unsigned long)wifiUp.elapsedMs, kbps, wifiUp.sha256.c_str());
+
+    if (!startPlayback(wifiUp.filename)) {
+      showStatusScreen("Wi-Fi Saved", wifiUp.filename,
+                       String(wifiUp.bytesWritten / 1024) + " KB saved", ST77XX_GREEN);
+    }
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
     if (wifiUp.file) wifiUp.file.close();
     if (wifiUp.shaInit) {
@@ -721,6 +1198,7 @@ static void handleApiUploadData() {
     wifiUp.ok = false;
     wifiUp.error = "Upload aborted";
     Serial.println("[WIFI] Upload ABORTED");
+    startAnyPlayable();
   }
 }
 
@@ -743,6 +1221,7 @@ static void handleApiUploadComplete() {
   json += "\"ms\":" + String(wifiUp.elapsedMs) + ",";
   json += "\"kbps\":" + String(kbps, 1) + ",";
   json += "\"sha256\":\"" + wifiUp.sha256 + "\",";
+  json += "\"playing\":\"" + player.activeName + "\",";
   json += "\"fs_free\":" + String(fsFreeBytes());
   json += "}";
   server.send(200, "application/json", json);
@@ -754,6 +1233,8 @@ static void setupHttpServer() {
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/info", HTTP_GET, handleApiInfo);
+  server.on("/api/play", HTTP_POST, handleApiPlay);
+  server.on("/api/mode", HTTP_POST, handleApiMode);
   server.on("/api/files", HTTP_GET, handleApiFilesGet);
   server.on("/api/files", HTTP_DELETE, handleApiFilesDelete);
   server.on("/api/download", HTTP_GET, handleApiDownload);
@@ -795,7 +1276,6 @@ class CtrlCharCallbacks : public BLECharacteristicCallbacks {
     size_t len = pChar->getLength();
     if (!data || len == 0) return;
 
-    // Defer execution to loop() so LittleFS/Wi-Fi never run inside BTC task
     String cmd;
     cmd.reserve(len);
     for (size_t i = 0; i < len; i++) {
@@ -845,7 +1325,7 @@ static void setupBle() {
   BLEAdvertising *adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(BLE_SERVICE_UUID);
   adv->setScanResponse(true);
-  adv->setMinPreferred(0x06);  // Helps iOS / Windows negotiate fast 7.5ms intervals
+  adv->setMinPreferred(0x06);
   adv->setMaxPreferred(0x12);
   BLEDevice::startAdvertising();
 
@@ -897,6 +1377,7 @@ static void processBleCommand(const String &cmd) {
     String rawName = cmd.substring(6, sep);
     size_t expectedSize = (size_t)cmd.substring(sep + 1).toInt();
 
+    stopPlayback();
     ensureMediaDir();
     bleTx.filename = sanitizeFilename(rawName);
     bleTx.finalPath = String(MEDIA_DIR) + "/" + bleTx.filename;
@@ -910,12 +1391,14 @@ static void processBleCommand(const String &cmd) {
       bleNotify("ERR:NO_SPACE:" + String(avail));
       Serial.printf("[BLE] Rejected %s (%u B > %u B avail)\n",
                     bleTx.filename.c_str(), (unsigned)expectedSize, (unsigned)avail);
+      startAnyPlayable();
       return;
     }
 
     bleTx.file = LittleFS.open(bleTx.tmpPath, FILE_WRITE);
     if (!bleTx.file) {
       bleNotify("ERR:OPEN_FAILED");
+      startAnyPlayable();
       return;
     }
 
@@ -931,9 +1414,16 @@ static void processBleCommand(const String &cmd) {
     bleTx.startMs = millis();
     bleTx.active = true;
 
+    showStatusScreen("BLE Upload", bleTx.filename, "Receiving...", ST77XX_MAGENTA);
     Serial.printf("[BLE] Transfer START: %s (%u B)\n",
                   bleTx.filename.c_str(), (unsigned)expectedSize);
     bleNotify("READY:" + String(BLE_WINDOW_BYTES) + ":" + String(avail));
+    return;
+  }
+
+  if (cmd == "MODE:WIFI") {
+    bleNotify("MODE_OK:WIFI");
+    switchRadioMode(RADIO_WIFI);
     return;
   }
 
@@ -950,11 +1440,8 @@ static void processBleCommand(const String &cmd) {
     prefs.putString("wifi_pass", pass);
     prefs.end();
 
-    if (connectSta(ssid, pass, 10000)) {
-      bleNotify("WIFI_OK:" + WiFi.localIP().toString());
-    } else {
-      bleNotify("WIFI_ERR:CONNECT_FAILED");
-    }
+    bleNotify("WIFI_SAVED:REBOOTING");
+    switchRadioMode(RADIO_WIFI);
     return;
   }
 
@@ -1002,7 +1489,6 @@ static void serviceBleTransfer() {
     }
   }
 
-  // Finalize only after END was requested AND ring buffer is completely empty
   if (bleTx.endRequested && bleRingCount == 0) {
     bleTx.file.close();
 
@@ -1020,6 +1506,7 @@ static void serviceBleTransfer() {
                    String(bleTx.expectedSize);
       Serial.printf("[BLE] %s\n", err.c_str());
       bleNotify("ERR:" + err);
+      startAnyPlayable();
       return;
     }
 
@@ -1028,6 +1515,7 @@ static void serviceBleTransfer() {
       bleTx.active = false;
       bleTx.endRequested = false;
       bleNotify("ERR:RENAME_FAILED");
+      startAnyPlayable();
       return;
     }
 
@@ -1041,9 +1529,16 @@ static void serviceBleTransfer() {
 
     String doneMsg = "DONE:" + String(bleTx.bytesWritten) + ":" + shaHex + ":" +
                      String(elapsedMs);
+    String savedName = bleTx.filename;
+    size_t savedBytes = bleTx.bytesWritten;
     bleTx.active = false;
     bleTx.endRequested = false;
     bleNotify(doneMsg);
+
+    if (!startPlayback(savedName)) {
+      showStatusScreen("BLE Saved", savedName,
+                       String(savedBytes / 1024) + " KB saved", ST77XX_GREEN);
+    }
   }
 }
 
@@ -1052,22 +1547,25 @@ static void serviceBleTransfer() {
 // ---------------------------------------------------------------------------
 static void printStatus() {
   Serial.println("--- EvaPulse Sync Status ---");
-  Serial.printf("Chip:     %s | Flash: %u KB | Free Heap: %u B\n",
-                ESP.getChipModel(), (unsigned)(ESP.getFlashChipSize() / 1024),
-                (unsigned)ESP.getFreeHeap());
+  Serial.printf("Mode:     %s | Chip: %s | Free Heap: %u B\n",
+                (radioMode == RADIO_WIFI) ? "WIFI" : "BLE",
+                ESP.getChipModel(), (unsigned)ESP.getFreeHeap());
   Serial.printf("LittleFS: %u / %u B used (%u B free)\n",
                 (unsigned)LittleFS.usedBytes(), (unsigned)LittleFS.totalBytes(),
                 (unsigned)fsFreeBytes());
-  Serial.printf("Wi-Fi AP: \"%s\" @ http://%s\n",
-                AP_SSID, WiFi.softAPIP().toString().c_str());
-  if (staConnected) {
-    Serial.printf("Wi-Fi STA:\"%s\" @ http://%s (http://%s.local)\n",
-                  staSsid.c_str(), WiFi.localIP().toString().c_str(), MDNS_HOST);
+  Serial.printf("Playing:  %s\n", player.activeName.isEmpty() ? "(none)" : player.activeName.c_str());
+  if (radioMode == RADIO_WIFI) {
+    if (staConnected) {
+      Serial.printf("Wi-Fi STA:\"%s\" @ http://%s (http://%s.local)\n",
+                    staSsid.c_str(), WiFi.localIP().toString().c_str(), MDNS_HOST);
+    } else {
+      Serial.printf("Wi-Fi AP: \"%s\" @ http://%s\n",
+                    AP_SSID, WiFi.softAPIP().toString().c_str());
+    }
   } else {
-    Serial.println("Wi-Fi STA: not connected");
+    Serial.printf("BLE:      \"%s\" (%s)\n",
+                  DEVICE_NAME, bleConnected ? "connected" : "advertising");
   }
-  Serial.printf("BLE:      \"%s\" (%s)\n",
-                DEVICE_NAME, bleConnected ? "connected" : "advertising");
   Serial.println("----------------------------");
 }
 
@@ -1104,6 +1602,10 @@ static void handleSerialConsole() {
     WiFi.disconnect(false);
     staConnected = false;
     Serial.println("[WIFI] Cleared saved STA credentials");
+  } else if (line == "mode ble") {
+    switchRadioMode(RADIO_BLE);
+  } else if (line == "mode wifi") {
+    switchRadioMode(RADIO_WIFI);
   } else if (line.startsWith("wifi ")) {
     int sp = line.indexOf(' ', 5);
     if (sp < 0) {
@@ -1116,9 +1618,9 @@ static void handleSerialConsole() {
     prefs.putString("wifi_ssid", ssid);
     prefs.putString("wifi_pass", pass);
     prefs.end();
-    connectSta(ssid, pass, 10000);
+    switchRadioMode(RADIO_WIFI);
   } else {
-    Serial.println("Commands: status | files | clear | wifi <ssid> <pass> | clearwifi");
+    Serial.println("Commands: status | files | clear | mode ble | mode wifi | wifi <ssid> <pass> | clearwifi");
   }
 }
 
@@ -1130,10 +1632,21 @@ void setup() {
   delay(300);
 
   Serial.println();
-  Serial.println("=== EvaPulse Wi-Fi & BLE Transfer Testbench ===");
+  Serial.println("=== EvaPulse Wi-Fi & BLE Sync + TFT Player ===");
+
+  pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
+  bootLastRaw = (digitalRead(BOOT_BTN_PIN) == LOW);
+  bootStable = bootLastRaw;
+
+  SPI.begin(TFT_SCLK, -1, TFT_MOSI, -1);
+  tft.initR(INITR_144GREENTAB);
+  tft.clearAllGRAM();
+  tft.setRotationKMR(2);
+  showStatusScreen("EvaPulse Sync", "Booting...", "Mounting LittleFS");
 
   if (!LittleFS.begin(true)) {
     Serial.println("[FS] ERROR: LittleFS mount failed!");
+    showStatusScreen("EvaPulse Error", "LittleFS failed", "", ST77XX_RED);
   } else {
     ensureMediaDir();
     Serial.printf("[FS] LittleFS mounted: %u KB total, %u KB free\n",
@@ -1141,15 +1654,40 @@ void setup() {
                   (unsigned)(fsFreeBytes() / 1024));
   }
 
-  setupWifi();
-  setupHttpServer();
-  setupBle();
+  prefs.begin("evapulse", true);
+  String savedMode = prefs.getString("radio_mode", "ble");
+  prefs.end();
+  radioMode = (savedMode == "wifi") ? RADIO_WIFI : RADIO_BLE;
+
+  if (radioMode == RADIO_WIFI) {
+    setupWifi();
+    setupHttpServer();
+  } else {
+    setupBle();
+  }
   printStatus();
+
+  if (!startAnyPlayable()) {
+    showStatusScreen("EvaPulse Sync", "Ready for media", "Upload .evav or .jpg");
+  }
 }
 
 void loop() {
-  server.handleClient();
-  serviceBleTransfer();
+  if (pendingReboot && (int32_t)(millis() - rebootAtMs) >= 0) {
+    ESP.restart();
+  }
+
+  if (radioMode == RADIO_WIFI) {
+    server.handleClient();
+  } else {
+    serviceBleTransfer();
+  }
   handleSerialConsole();
+
+  // Pause SPI/LittleFS video decoding while a BLE client is connected or uploading
+  if (!wifiUp.active && !bleTx.active && !bleConnected) {
+    pollBootButton();
+    renderNextFrame();
+  }
   delay(1);
 }
