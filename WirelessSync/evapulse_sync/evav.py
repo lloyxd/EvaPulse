@@ -84,3 +84,10 @@ def validate_evav(data: bytes) -> bool:
         return True
     except ValueError:
         return False
+
+
+def extract_evav_frames(data: bytes) -> list[bytes]:
+    """Unpack and return each individual JPEG frame payload from an .evav buffer."""
+    info = inspect_evav(data)
+    offsets = struct.unpack_from(f"<{info.frame_count + 1}I", data, EVAV_HEADER_SIZE)
+    return [data[offsets[i] : offsets[i + 1]] for i in range(info.frame_count)]
