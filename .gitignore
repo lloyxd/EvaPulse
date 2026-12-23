@@ -7,6 +7,7 @@
 *.wav
 *.mp3
 *.mjpeg
+*.evav
 
 # Auto-generated media headers & local-path assembler blobs
 Audio-amplifier/music.h
