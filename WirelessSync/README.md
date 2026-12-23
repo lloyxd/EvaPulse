@@ -1,55 +1,41 @@
-# EvaPulse — Wi-Fi & BLE Transfer Testbench (`WirelessSync`)
+# EvaPulse — Wi-Fi & BLE Transfer + Live TFT Playback (`WirelessSync`)
 
-Minimal standalone firmware + Python test client to verify **Wi-Fi (HTTP)** and **Bluetooth LE (GATT)** file transfers into ESP32 `LittleFS` (`/media/`) with **SHA-256 integrity checks** and speed measurements.
+Standalone firmware + Python client to verify **Wi-Fi (HTTP)** and **Bluetooth LE (GATT)** media transfers into ESP32 `LittleFS` (`/media/`) with **SHA-256 verification** and **live 1.44" `ST7735S` (`128×128`) playback**.
 
-> Uses **BLE** (not Bluetooth Classic) so the exact same transfer protocol works on both the current **ESP32 DevKit V1** prototype and the target **ESP32-S3-DevKitC-1 (`N16R8`)**.
+> Uses **BLE** (not Bluetooth Classic) and **dedicated single-radio mode** (Wi-Fi or BLE active at a time) so the 0-PSRAM ESP32 DevKit V1 keeps ~130+ KB free heap alongside `JPEGDEC` + `LittleFS`, while scaling cleanly to **ESP32-S3 (`N16R8`)**.
 
 ## Arduino IDE Settings (ESP32 DevKit V1 — 4 MB Flash)
 
 - **Board:** `ESP32 Dev Module`
-- **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)` *(required so Wi-Fi + BLE fit alongside ~960 KB LittleFS)*
+- **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)`
 
-*(On ESP32-S3 `N16R8`, select a 16 MB partition scheme with a larger LittleFS/FATFS partition.)*
+## Controls (`BOOT` Button — `GPIO 0`)
 
-## 1. Quick Wi-Fi Test (No Extra Software Needed)
+- **Short press:** Cycle through playable `.evav` videos / `.jpg` images in `/media`
+- **Hold ≥ 1.5 s:** Toggle between **BLE Mode** and **Wi-Fi Mode** (saved in NVS)
 
-1. Flash `WirelessSync/WirelessSync.ino` and open Serial Monitor at `115200` baud.
-2. On your phone or PC, join Wi-Fi **`EvaPulse-Sync`** (password: **`evapulse123`**).
-3. Open **`http://192.168.4.1`** in your browser and upload any image, video, or MP3 (up to ~900 KB on the 4 MB DevKit V1).
-4. Or run the automated SHA-256 + readback benchmark from PC:
-   ```powershell
-   python WirelessSync/test_transfer.py --wifi --host 192.168.4.1 --size-kb 256 --clear
-   ```
-
-## 2. Quick Bluetooth LE (BLE) Test
-
-1. Install `bleak` once on your PC:
-   ```powershell
-   pip install bleak
-   ```
-2. Run a BLE file transfer with SHA-256 verification:
-   ```powershell
-   python WirelessSync/test_transfer.py --ble --size-kb 64
-   ```
-
-## 3. BLE-to-Wi-Fi Provisioning + Side-by-Side Comparison
-
-You can send your home Wi-Fi credentials to the ESP32 over BLE so both your PC and ESP32 stay on the same router (no switching Wi-Fi networks):
+## 1. Transfer & Play a Video over Bluetooth LE
 
 ```powershell
-python WirelessSync/test_transfer.py --provision-wifi "YourSSID" "YourPassword" --both --size-kb 64 --clear
+pip install bleak
+python WirelessSync/test_transfer.py --ble --ble-fast --ble-delay-ms 2 --convert --fps 12 --duration 4 --max-kb 180 --file "VideoFile/clip.mp4"
 ```
 
-Or test a real media file:
+## 2. Transfer & Play a Video over Wi-Fi
+
+Switch to Wi-Fi mode (hold `BOOT` 1.5 s, type `mode wifi` in Serial, or provision via BLE):
 
 ```powershell
-python WirelessSync/test_transfer.py --both --host evapulse.local --file path/to/sample.jpg --clear
+python WirelessSync/test_transfer.py --wifi --host evapulse.local --convert --fps 12 --duration 6 --max-kb 450 --file "VideoFile/clip.mp4"
 ```
+
+Or open **`http://evapulse.local`** (or **`http://192.168.4.1`** in SoftAP mode) in any phone/PC browser to upload, play, download, or delete files.
 
 ## Serial Commands (`115200` baud)
 
-- `status` — show chip, LittleFS free space, Wi-Fi AP/STA IPs, and BLE state
-- `files` — list uploaded files in `/media`
-- `wifi <ssid> <pass>` — save & connect to home Wi-Fi
+- `status` — show active mode, free heap, LittleFS space, IP/BLE state, and active video
+- `files` — list files in `/media`
+- `mode ble` / `mode wifi` — switch active radio mode and reboot
+- `wifi <ssid> <pass>` — save home Wi-Fi credentials and reboot into Wi-Fi mode
 - `clearwifi` — forget saved home Wi-Fi
 - `clear` — delete all files in `/media`
