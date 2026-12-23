@@ -1,41 +1,49 @@
 # EvaPulse — Wi-Fi & BLE Transfer + Live TFT Playback (`WirelessSync`)
 
-Standalone firmware + Python client to verify **Wi-Fi (HTTP)** and **Bluetooth LE (GATT)** media transfers into ESP32 `LittleFS` (`/media/`) with **SHA-256 verification** and **live 1.44" `ST7735S` (`128×128`) playback**.
+Modular ESP32 firmware + Python sync library/CLI to transfer **images (`.jpg`)**, **videos (`.evav`)**, and **music (`.mp3`)** over **Wi-Fi (HTTP)** or **Bluetooth LE (GATT)** into `LittleFS` (`/media/`) with **SHA-256 verification** and live `ST7735S` playback.
 
-> Uses **BLE** (not Bluetooth Classic) and **dedicated single-radio mode** (Wi-Fi or BLE active at a time) so the 0-PSRAM ESP32 DevKit V1 keeps ~130+ KB free heap alongside `JPEGDEC` + `LittleFS`, while scaling cleanly to **ESP32-S3 (`N16R8`)**.
+## Documentation
+
+- [Wire Protocol (HTTP REST & BLE GATT)](docs/protocol.md)
+- [`.evav` Binary Video Container Spec](docs/evav-format.md)
+- [Board Targets, Pinouts & S3 16 MB Partition Table](docs/board-targets.md)
+- [Troubleshooting Guide](docs/troubleshooting.md)
 
 ## Arduino IDE Settings (ESP32 DevKit V1 — 4 MB Flash)
 
 - **Board:** `ESP32 Dev Module`
-- **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)`
+- **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)` *(~896 KB usable LittleFS)*
+- *(For ESP32-S3 `N16R8`, use `partitions_s3_16mb.csv` for 11.75 MB LittleFS + OTA.)*
 
-## Controls (`BOOT` Button — `GPIO 0`)
-
-- **Short press:** Cycle through playable `.evav` videos / `.jpg` images in `/media`
-- **Hold ≥ 1.5 s:** Toggle between **BLE Mode** and **Wi-Fi Mode** (saved in NVS)
-
-## 1. Transfer & Play a Video over Bluetooth LE
+## Python Setup & Unit Tests
 
 ```powershell
-pip install bleak
+pip install -r WirelessSync/requirements.txt
+$env:PYTHONPATH = "WirelessSync"
+python -m unittest discover -s WirelessSync/tests -v
+```
+
+## Quick Commands
+
+### Controls on Board (`BOOT` Button)
+- **Short press:** Cycle playable `.evav` videos / `.jpg` images in `/media`
+- **Hold ≥ 1.5 s:** Toggle between dedicated **BLE Mode** and **Wi-Fi Mode** (persisted in NVS)
+
+### Transfer & Play over Bluetooth LE
+```powershell
 python WirelessSync/test_transfer.py --ble --ble-fast --ble-delay-ms 2 --convert --fps 12 --duration 4 --max-kb 180 --file "VideoFile/clip.mp4"
 ```
 
-## 2. Transfer & Play a Video over Wi-Fi
-
-Switch to Wi-Fi mode (hold `BOOT` 1.5 s, type `mode wifi` in Serial, or provision via BLE):
-
+### Transfer & Play over Wi-Fi
 ```powershell
 python WirelessSync/test_transfer.py --wifi --host evapulse.local --convert --fps 12 --duration 6 --max-kb 450 --file "VideoFile/clip.mp4"
 ```
 
-Or open **`http://evapulse.local`** (or **`http://192.168.4.1`** in SoftAP mode) in any phone/PC browser to upload, play, download, or delete files.
-
-## Serial Commands (`115200` baud)
-
-- `status` — show active mode, free heap, LittleFS space, IP/BLE state, and active video
-- `files` — list files in `/media`
-- `mode ble` / `mode wifi` — switch active radio mode and reboot
-- `wifi <ssid> <pass>` — save home Wi-Fi credentials and reboot into Wi-Fi mode
-- `clearwifi` — forget saved home Wi-Fi
-- `clear` — delete all files in `/media`
+### Remote Control & Inspection
+```powershell
+python WirelessSync/test_transfer.py --wifi --host evapulse.local --list
+python WirelessSync/test_transfer.py --wifi --host evapulse.local --play clip.evav
+python WirelessSync/test_transfer.py --wifi --host evapulse.local --mode ble
+python WirelessSync/test_transfer.py --ble --provision-wifi "Your24GHzSSID" "YourPassword"
+python WirelessSync/test_transfer.py --inspect path/to/video.evav
+```
