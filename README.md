@@ -16,7 +16,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `feat/controls-input` | *(Planned)* Physical buttons and small touchpad gestures |
 | `feat/buddy-ui` | *(Planned)* Interactive buddy faces, moods, visualizer, clock, and focus modes |
 | `feat/power-management` | *(Planned)* LiPo + 24/7 USB-C load sharing, battery sensing, brightness dimming |
-| `feat/wireless-sync` | *(Planned)* On-demand Wi-Fi/BLE media upload and control protocol |
+| `feat/wireless-sync` | On-demand Wi-Fi HTTP / BLE GATT media transfer into LittleFS with live `ST7735S` `.evav`/`.jpg` playback |
 | `feat/companion-app` | *(Planned)* Companion app for wireless media uploads and live control |
 | `hardware/wiring-case` | *(Planned)* Pinout schematics, load-sharing circuit, and 3D enclosure files |
 
