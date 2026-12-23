@@ -21,7 +21,11 @@ Examples:
 import argparse
 import asyncio
 import hashlib
+import io
 import os
+import shutil
+import struct
+import subprocess
 import sys
 import time
 
@@ -59,6 +63,113 @@ def load_payload(file_path: str | None, size_kb: int) -> tuple[str, bytes]:
             data = f.read()
         return os.path.basename(file_path), data
     return make_test_payload(size_kb)
+
+
+def find_ffmpeg() -> str:
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError as exc:
+        raise SystemExit(
+            "ffmpeg not found and imageio-ffmpeg is not installed (pip install imageio-ffmpeg)"
+        ) from exc
+
+
+def convert_media_for_esp32(
+    file_path: str,
+    size: int = 128,
+    fps: int = 12,
+    max_kb: int = 550,
+    duration_sec: float | None = None,
+) -> tuple[str, bytes]:
+    """Convert an image to baseline WxH .jpg or a video to self-contained .evav."""
+    from PIL import Image, ImageOps
+
+    ext = os.path.splitext(file_path)[1].lower()
+    stem = os.path.splitext(os.path.basename(file_path))[0]
+    short_stem = "".join(c if c.isalnum() or c in "_-" else "_" for c in stem).strip("_")[:36] or "media"
+
+    if ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        img = ImageOps.fit(Image.open(file_path).convert("RGB"), (size, size), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80, subsampling="4:2:0", progressive=False, optimize=False)
+        data = buf.getvalue()
+        print(f"[CONV] Image -> {short_stem}.jpg ({size}x{size}, {len(data) / 1024:.1f} KB)")
+        return f"{short_stem}.jpg", data
+
+    if ext in {".evav"}:
+        with open(file_path, "rb") as f:
+            return os.path.basename(file_path), f.read()
+
+    # Video -> .evav (16-byte header + (N+1) uint32 offsets + concatenated baseline JPEGs)
+    ffmpeg_exe = find_ffmpeg()
+    vf = f"fps={fps},scale={size}:{size}:force_original_aspect_ratio=increase,crop={size}:{size}"
+    cmd = [ffmpeg_exe, "-hide_banner", "-loglevel", "error", "-i", file_path]
+    if duration_sec is not None and duration_sec > 0:
+        cmd += ["-t", f"{duration_sec:g}"]
+    cmd += ["-an", "-vf", vf, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]
+
+    res = subprocess.run(cmd, capture_output=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg decode failed: {res.stderr.decode('utf-8', errors='replace')}")
+
+    frame_bytes = size * size * 3
+    raw = res.stdout
+    nframes = len(raw) // frame_bytes
+    if nframes == 0:
+        raise RuntimeError("No video frames decoded")
+
+    pil_frames = [
+        Image.frombytes("RGB", (size, size), raw[i * frame_bytes : (i + 1) * frame_bytes])
+        for i in range(nframes)
+    ]
+
+    chosen_jpegs = None
+    chosen_q = 70
+    max_bytes = max_kb * 1024
+    for q in (75, 65, 55, 45, 35, 25, 18):
+        jpegs = []
+        for im in pil_frames:
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=q, subsampling="4:2:0", progressive=False, optimize=False)
+            jpegs.append(buf.getvalue())
+        total = 16 + (len(jpegs) + 1) * 4 + sum(len(j) for j in jpegs)
+        chosen_jpegs = jpegs
+        chosen_q = q
+        if total <= max_bytes:
+            break
+
+    # If still over budget (very long video), trim frame count cleanly to fit
+    header_overhead = 16 + 4
+    while len(chosen_jpegs) > 1:
+        total = header_overhead + len(chosen_jpegs) * 4 + sum(len(j) for j in chosen_jpegs)
+        if total <= max_bytes:
+            break
+        chosen_jpegs.pop()
+
+    count = len(chosen_jpegs)
+    data_start = 16 + (count + 1) * 4
+    offsets = []
+    cur = data_start
+    for j in chosen_jpegs:
+        offsets.append(cur)
+        cur += len(j)
+    offsets.append(cur)
+
+    header = struct.pack("<4sHHHHI", b"EVAV", 1, size, size, fps, count)
+    table = struct.pack(f"<{len(offsets)}I", *offsets)
+    evav_bytes = header + table + b"".join(chosen_jpegs)
+
+    out_name = f"{short_stem}.evav"
+    print(
+        f"[CONV] Video -> {out_name} ({size}x{size} @ {fps} fps, {count} frames, Q={chosen_q}, "
+        f"{len(evav_bytes) / 1024:.1f} KB)"
+    )
+    return out_name, evav_bytes
 
 
 def test_wifi_transfer(host: str, name: str, data: bytes, clear_first: bool, verify_download: bool) -> dict:
@@ -312,6 +423,12 @@ def main():
                     help="Use unacknowledged Write-Without-Response for BLE (faster, less tolerant of Wi-Fi coexistence)")
     ap.add_argument("--file", default=None,
                     help="Real file (image/video/mp3) to upload instead of synthetic test data")
+    ap.add_argument("--convert", action="store_true",
+                    help="Auto-convert input image/video into ESP32-playable 128x128 .jpg / .evav before upload")
+    ap.add_argument("--size", type=int, default=128, help="Converted display size in px (default: 128)")
+    ap.add_argument("--fps", type=int, default=12, help="Converted video FPS (default: 12)")
+    ap.add_argument("--max-kb", type=int, default=550, help="Max converted .evav size in KB (default: 550)")
+    ap.add_argument("--duration", type=float, default=None, help="Optional video clip duration in seconds")
     ap.add_argument("--size-kb", type=int, default=64,
                     help="Synthetic test payload size in KB when --file is omitted (default: 64)")
     ap.add_argument("--clear", action="store_true",
@@ -335,7 +452,16 @@ def main():
     if not run_wifi and not run_ble:
         ap.error("Specify --wifi, --ble, --both, or --provision-wifi")
 
-    name, data = load_payload(args.file, args.size_kb)
+    if args.file and args.convert:
+        name, data = convert_media_for_esp32(
+            args.file,
+            size=args.size,
+            fps=args.fps,
+            max_kb=args.max_kb,
+            duration_sec=args.duration,
+        )
+    else:
+        name, data = load_payload(args.file, args.size_kb)
     results = []
 
     if run_wifi:
