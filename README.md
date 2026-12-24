@@ -17,7 +17,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `feat/buddy-ui` | *(Planned)* Interactive buddy faces, moods, visualizer, clock, and focus modes |
 | `feat/power-management` | *(Planned)* LiPo + 24/7 USB-C load sharing, battery sensing, brightness dimming |
 | `feat/wireless-sync` | *(Planned)* On-demand Wi-Fi/BLE media upload and control protocol |
-| `feat/companion-app` | *(Planned)* Companion app for wireless media uploads and live control |
+| `feat/companion-app` | React + TypeScript + FastAPI web companion (`CompanionApp/`) for media framing, auto-compression, Wi-Fi/BLE transfer, playback control, and transfer logs |
 | `hardware/wiring-case` | *(Planned)* Pinout schematics, load-sharing circuit, and 3D enclosure files |
 
 ## Note on Media Assets
