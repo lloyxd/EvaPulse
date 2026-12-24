@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvaPulse — Now Playing</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .page {
+      width: 728px;
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: #FFFFFF;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      width: 728px;
+      background: #171821;
+      border: 1px solid #262835;
+      border-radius: 16px;
+      display: flex;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+
+    .rail {
+      width: 52px;
+      flex: 0 0 52px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 0 24px;
+      gap: 10px;
+      position: relative;
+    }
+
+    .rail-btn {
+      width: 36px;
+      height: 36px;
+      border: 0;
+      background: transparent;
+      color: #8B8E9B;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      position: relative;
+      padding: 0;
+    }
+
+    .rail-btn svg {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .rail-btn.active {
+      color: #A9DFD8;
+    }
+
+    .rail-btn.active::after {
+      content: "";
+      position: absolute;
+      right: -8px;
+      top: 8px;
+      width: 2px;
+      height: 20px;
+      background: #A9DFD8;
+      border-radius: 2px;
+    }
+
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 22px 22px 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 40px;
+    }
+
+    .brand {
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .conn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid #262835;
+      background: #21222D;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 550;
+      cursor: pointer;
+    }
+
+    .conn .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #A9DFD8;
+    }
+
+    .cta {
+      height: 34px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: #A9DFD8;
+      color: #171821;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      perspective: 900px;
+    }
+
+    .card {
+      background: #21222D;
+      border-radius: 14px;
+      padding: 20px;
+      box-sizing: border-box;
+      min-height: 368px;
+      display: flex;
+      flex-direction: column;
+      transform-style: preserve-3d;
+      transition: transform 0.45s ease, opacity 0.35s ease;
+    }
+
+    .cards.flipping .card {
+      transform: rotateY(12deg);
+      opacity: 0.72;
+    }
+
+    .tag {
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 9px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .tag.screen {
+      color: #20AEF3;
+      background: rgba(32, 174, 243, 0.12);
+    }
+
+    .tag.speaker {
+      color: #FEB95A;
+      background: rgba(254, 185, 90, 0.12);
+    }
+
+    .preview {
+      width: 168px;
+      height: 168px;
+      margin: 0 auto 16px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #171821;
+    }
+
+    .preview svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .title {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      text-align: center;
+      margin: 0 0 4px;
+    }
+
+    .subtitle {
+      margin: 0 0 16px;
+      text-align: center;
+      color: #8B8E9B;
+      font-size: 13px;
+    }
+
+    .card-btn {
+      margin-top: auto;
+      height: 38px;
+      border: 0;
+      border-radius: 10px;
+      background: #171821;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .speaker-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #171821;
+      border-radius: 10px;
+      padding: 18px 16px 16px;
+      margin-bottom: 14px;
+    }
+
+    .status {
+      margin: 0 0 18px;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      min-height: 48px;
+    }
+
+    .vol-label {
+      color: #8B8E9B;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #A9DFD8 0%, #A9DFD8 var(--vol, 62%), #262835 var(--vol, 62%), #262835 100%);
+      outline: none;
+      margin: 0 0 16px;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #A9DFD8;
+      border: 0;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #A9DFD8;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ctrl {
+      flex: 1;
+      height: 36px;
+      border: 0;
+      border-radius: 10px;
+      background: #21222D;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .mode-row {
+      display: flex;
+      justify-content: center;
+    }
+
+    .mode-pill {
+      display: inline-flex;
+      padding: 4px;
+      gap: 4px;
+      background: #21222D;
+      border-radius: 999px;
+    }
+
+    .mode-pill button {
+      height: 32px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #8B8E9B;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .mode-pill button.on {
+      background: #A9DFD8;
+      color: #171821;
+    }
+
+    .mode-pill button.on.sep {
+      background: #F2C8ED;
+      color: #171821;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="app">
+      <nav class="rail" aria-label="Main">
+        <button class="rail-btn active" type="button" aria-label="Home" title="Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/>
+          </svg>
+        </button>
+        <button class="rail-btn" type="button" aria-label="Send" title="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+        <button class="rail-btn" type="button" aria-label="Library" title="Library">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="5" width="16" height="4" rx="1"/>
+            <rect x="4" y="10.5" width="16" height="4" rx="1"/>
+            <rect x="4" y="16" width="16" height="4" rx="1"/>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="main">
+        <header class="header">
+          <div class="brand">EvaPulse</div>
+          <div class="header-actions">
+            <button class="conn" type="button" id="connPill">
+              <span class="dot"></span>
+              Connected · Wi-Fi
+            </button>
+            <button class="cta" type="button">+ Send Media</button>
+          </div>
+        </header>
+
+        <section class="cards" id="cards">
+          <article class="card">
+            <span class="tag screen">Screen</span>
+            <div class="preview" aria-hidden="true">
+              <svg viewBox="0 0 168 168" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#F6C9A0"/>
+                    <stop offset="55%" stop-color="#E89A72"/>
+                    <stop offset="100%" stop-color="#C56B5A"/>
+                  </linearGradient>
+                  <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#8B4E4A"/>
+                    <stop offset="100%" stop-color="#5C3438"/>
+                  </linearGradient>
+                </defs>
+                <rect width="168" height="168" fill="url(#sky)"/>
+                <circle cx="118" cy="46" r="22" fill="#FFE6B8" opacity="0.95"/>
+                <circle cx="118" cy="46" r="34" fill="#FFE6B8" opacity="0.18"/>
+                <path d="M0 108 C28 92 48 118 78 104 C108 90 128 112 168 96 L168 168 L0 168 Z" fill="url(#hill)"/>
+                <path d="M0 128 C36 116 62 140 96 126 C124 114 146 132 168 122 L168 168 L0 168 Z" fill="#3F272C"/>
+                <path d="M74 78 C78 62 92 58 98 72 C90 74 84 82 82 92 C76 88 72 84 74 78 Z" fill="#F7E7D4" opacity="0.9"/>
+                <path d="M80 86 C86 84 90 90 88 98" stroke="#F7E7D4" stroke-width="1.4" fill="none" opacity="0.7"/>
+              </svg>
+            </div>
+            <h2 class="title">Cruel Angel's Thesis</h2>
+            <p class="subtitle">Video</p>
+            <button class="card-btn" type="button">Change Screen</button>
+          </article>
+
+          <article class="card">
+            <span class="tag speaker">Speaker</span>
+            <div class="speaker-body">
+              <p class="status" id="speakerStatus">Playing with video</p>
+              <div class="vol-label">Volume</div>
+              <input id="volume" type="range" min="0" max="100" value="62" aria-label="Volume" />
+              <div class="controls">
+                <button class="ctrl" type="button" id="pauseBtn">Pause</button>
+                <button class="ctrl" type="button" id="muteBtn">Mute</button>
+              </div>
+            </div>
+            <button class="card-btn" type="button">Change Sound</button>
+          </article>
+        </section>
+
+        <div class="mode-row">
+          <div class="mode-pill" role="group" aria-label="Playback pairing">
+            <button type="button" class="on" id="syncedBtn">Synced (Video + Sound)</button>
+            <button type="button" id="separateBtn">Separate (Screen + Sound)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var synced = true;
+      var paused = false;
+      var muted = false;
+      var volume = 62;
+      var cards = document.getElementById("cards");
+      var status = document.getElementById("speakerStatus");
+      var syncedBtn = document.getElementById("syncedBtn");
+      var separateBtn = document.getElementById("separateBtn");
+      var pauseBtn = document.getElementById("pauseBtn");
+      var muteBtn = document.getElementById("muteBtn");
+      var slider = document.getElementById("volume");
+
+      function renderSpeaker() {
+        if (synced) {
+          status.textContent = paused ? "Paused with video" : "Playing with video";
+        } else {
+          status.textContent = "Lofi Study";
+        }
+        pauseBtn.textContent = paused ? "Play" : "Pause";
+        muteBtn.textContent = muted ? "Unmute" : "Mute";
+        slider.style.setProperty("--vol", (muted ? 0 : volume) + "%");
+      }
+
+      function setMode(nextSynced) {
+        if (synced === nextSynced) return;
+        cards.classList.add("flipping");
+        window.setTimeout(function () {
+          synced = nextSynced;
+          syncedBtn.classList.toggle("on", synced);
+          separateBtn.classList.toggle("on", !synced);
+          separateBtn.classList.toggle("sep", !synced);
+          renderSpeaker();
+          cards.classList.remove("flipping");
+        }, 180);
+      }
+
+      syncedBtn.addEventListener("click", function () { setMode(true); });
+      separateBtn.addEventListener("click", function () { setMode(false); });
+
+      pauseBtn.addEventListener("click", function () {
+        paused = !paused;
+        renderSpeaker();
+      });
+
+      muteBtn.addEventListener("click", function () {
+        muted = !muted;
+        renderSpeaker();
+      });
+
+      slider.addEventListener("input", function () {
+        volume = Number(slider.value);
+        muted = volume === 0;
+        renderSpeaker();
+      });
+
+      renderSpeaker();
+    })();
+  </script>
+</body>
+</html>
