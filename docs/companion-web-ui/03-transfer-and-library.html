@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EvaPulse Companion — Transfer &amp; Library</title>
+  <style>
+    :root {
+      --background: transparent;
+      --foreground: #e6e9ef;
+      --card: #161a23;
+      --muted: #1d2230;
+      --muted-foreground: #9aa3b2;
+      --secondary: #232938;
+      --border: #2b3245;
+      --primary: #4c8bf5;
+      --primary-foreground: #fff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --info: #38bdf8;
+      --destructive: #ef4444;
+      --radius: 12px;
+      --font-sans: system-ui, sans-serif;
+      --font-mono: ui-monospace, monospace;
+    }
+
+    html, body {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    .board {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+      width: 100%;
+      box-sizing: border-box;
+      color: var(--foreground, #e6e9ef);
+      font-family: var(--font-sans, system-ui, sans-serif);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    .page-kicker {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0 0 10px;
+    }
+
+    .page-kicker h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .page-kicker span {
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 11px;
+      font-family: var(--font-mono, ui-monospace, monospace);
+    }
+
+    .gap { height: 18px; }
+
+    .card {
+      background: var(--card, #161a23);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      margin: 0 0 10px;
+    }
+
+    .card:last-child { margin-bottom: 0; }
+
+    .steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--muted, #1d2230);
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .step.done { color: var(--success, #22c55e); }
+    .step.now {
+      background: color-mix(in srgb, var(--primary, #4c8bf5) 22%, var(--muted, #1d2230));
+      color: var(--foreground, #e6e9ef);
+      box-shadow: inset 0 0 0 1px var(--primary, #4c8bf5);
+    }
+
+    .step-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .methods {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 0 0 10px;
+    }
+
+    .method {
+      background: var(--card, #161a23);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      font: inherit;
+      width: 100%;
+      display: block;
+    }
+
+    .method:focus-visible {
+      outline: 2px solid var(--primary, #4c8bf5);
+      outline-offset: 2px;
+    }
+
+    .method.selected {
+      border-color: var(--primary, #4c8bf5);
+      box-shadow: 0 0 0 1px var(--primary, #4c8bf5);
+    }
+
+    .method-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .method h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon {
+      width: 28px;
+      height: 28px;
+      flex: 0 0 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--muted, #1d2230);
+    }
+
+    .icon svg { width: 16px; height: 16px; display: block; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      background: var(--secondary, #232938);
+      color: var(--info, #38bdf8);
+    }
+
+    .badge.fast { color: var(--success, #22c55e); }
+    .badge.direct { color: var(--info, #38bdf8); }
+    .badge.on {
+      color: var(--primary-foreground, #fff);
+      background: var(--primary, #4c8bf5);
+    }
+    .badge.live {
+      color: #052e16;
+      background: var(--success, #22c55e);
+    }
+
+    .meta {
+      margin: 0 0 6px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .meta strong {
+      color: var(--foreground, #e6e9ef);
+      font-weight: 600;
+    }
+
+    .eta {
+      margin: 8px 0 0;
+      font-size: 18px;
+      font-weight: 750;
+      letter-spacing: -0.03em;
+    }
+
+    .eta small {
+      display: block;
+      margin-top: 2px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted-foreground, #9aa3b2);
+      letter-spacing: 0;
+    }
+
+    .tip {
+      background: color-mix(in srgb, var(--warning, #f59e0b) 14%, var(--card, #161a23));
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 45%, var(--border, #2b3245));
+      margin: 0 0 10px;
+      display: none;
+    }
+
+    .tip.show { display: block; }
+
+    .tip p { margin: 0; }
+
+    .tip button {
+      margin-top: 10px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border, #2b3245);
+      background: var(--secondary, #232938);
+      color: var(--foreground, #e6e9ef);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--primary, #4c8bf5);
+      border-color: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+    }
+
+    .btn.danger {
+      background: color-mix(in srgb, var(--destructive, #ef4444) 18%, var(--secondary, #232938));
+      border-color: color-mix(in srgb, var(--destructive, #ef4444) 50%, var(--border, #2b3245));
+      color: #fecaca;
+    }
+
+    .btn.ghost { background: transparent; }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+
+    .stage {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      min-height: 86px;
+    }
+
+    .stage .mark {
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .stage.done .mark { color: var(--success, #22c55e); }
+    .stage.active .mark { color: var(--primary, #4c8bf5); }
+    .stage.wait .mark { color: var(--muted-foreground, #9aa3b2); }
+
+    .stage p {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .stage span {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .bar {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--muted, #1d2230);
+      overflow: hidden;
+      margin: 0 0 10px;
+    }
+
+    .bar > i {
+      display: block;
+      height: 100%;
+      width: 72%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--primary, #4c8bf5), var(--info, #38bdf8));
+      transition: width 0.35s ease;
+    }
+
+    .status-note {
+      margin: 0 0 10px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .dest {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .dest .chip {
+      background: var(--muted, #1d2230);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: var(--font-mono, ui-monospace, monospace);
+    }
+
+    .now {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .slot h3 {
+      margin: 0 0 4px;
+      font-size: 12px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-weight: 650;
+    }
+
+    .slot strong {
+      display: block;
+      font-size: 13px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .vol {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 180px;
+      min-width: 160px;
+    }
+
+    .vol input[type="range"] {
+      flex: 1;
+      accent-color: var(--primary, #4c8bf5);
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 10px;
+    }
+
+    .pill {
+      border: 1px solid var(--border, #2b3245);
+      background: var(--muted, #1d2230);
+      color: var(--muted-foreground, #9aa3b2);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .pill.active {
+      background: var(--primary, #4c8bf5);
+      border-color: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+    }
+
+    .lib {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .row {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .row.hidden { display: none; }
+
+    .row-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+    }
+
+    .row-sub {
+      margin-top: 3px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: flex-end;
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 10px;
+    }
+
+    .radio-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin: 8px 0;
+    }
+
+    .radio-switch button.active {
+      background: var(--primary, #4c8bf5);
+      border-color: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .field label {
+      font-size: 11px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-weight: 650;
+    }
+
+    .field input {
+      width: 100%;
+      border: 1px solid var(--border, #2b3245);
+      background: var(--muted, #1d2230);
+      color: var(--foreground, #e6e9ef);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    .heap {
+      margin: 0;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 11px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .card-head h2 {
+      margin: 0;
+      font-size: 13px;
+    }
+
+    @media (max-width: 560px) {
+      .methods,
+      .now,
+      .settings-grid,
+      .pipeline {
+        grid-template-columns: 1fr;
+      }
+
+      .row {
+        grid-template-columns: 1fr;
+      }
+
+      .row-actions { justify-content: flex-start; }
+
+      .page-kicker { flex-direction: column; gap: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <div class="page-kicker">
+      <h1>Page 5 · Step 4 — Transfer &amp; Live Progress</h1>
+      <span>companion · send</span>
+    </div>
+
+    <div class="card">
+      <div class="steps" aria-label="Wizard progress">
+        <span class="step done"><span class="step-dot"></span>1. Upload ✓</span>
+        <span class="step done"><span class="step-dot"></span>2. Frame ✓</span>
+        <span class="step done"><span class="step-dot"></span>3. Compress ✓</span>
+        <span class="step now"><span class="step-dot"></span>4. Send</span>
+      </div>
+    </div>
+
+    <div class="methods" role="radiogroup" aria-label="Transfer method">
+      <button type="button" class="method selected" id="wifiCard" role="radio" aria-checked="true">
+        <div class="method-top">
+          <h2>
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#4c8bf5" stroke-width="2" stroke-linecap="round">
+                <path d="M5 12.5a9 9 0 0 1 14 0"/>
+                <path d="M8.5 15.5a5 5 0 0 1 7 0"/>
+                <circle cx="12" cy="19" r="1.2" fill="#4c8bf5" stroke="none"/>
+              </svg>
+            </span>
+            Wi-Fi Transfer
+          </h2>
+          <span class="badge fast">FAST · ~30–200 KB/s</span>
+        </div>
+        <p class="meta">Recommended for Videos &amp; Music</p>
+        <p class="meta">Target <strong>http://evapulse.local</strong> or <strong>EvaPulse-Sync</strong> hotspot</p>
+        <p class="eta" id="wifiEta">~12 sec<small>Estimated for 648 KB · best for full videos, audio, and multi-file sync</small></p>
+      </button>
+
+      <button type="button" class="method" id="bleCard" role="radio" aria-checked="false">
+        <div class="method-top">
+          <h2>
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 7l10 10-5 4V3l5 4L7 17"/>
+              </svg>
+            </span>
+            Bluetooth LE Transfer
+          </h2>
+          <span class="badge direct">DIRECT · ~12 KB/s</span>
+        </div>
+        <p class="meta">Direct · No Router Needed</p>
+        <p class="meta">Target <strong>EvaPulse-Sync (BLE GATT)</strong></p>
+        <p class="eta" id="bleEta">~54 sec<small>Estimated for 648 KB · great for images, short clips, and instant setup</small></p>
+      </button>
+    </div>
+
+    <div class="card" id="etaSummary">
+      <div class="card-head">
+        <h2>Selected path</h2>
+        <span class="badge on" id="methodBadge">Wi-Fi · Recommended</span>
+      </div>
+      <p class="meta" id="etaLine">Estimated time <strong>~12 sec</strong> for <strong>648 KB</strong> via Wi-Fi at ~30–200 KB/s.</p>
+    </div>
+
+    <div class="tip" id="bleTip">
+      <p>💡 Tip: Your file is 648 KB. You can still send via Bluetooth, or tap <strong>Switch ESP32 to Wi-Fi via BLE</strong> to send 3–10× faster.</p>
+      <button type="button" class="btn primary" id="switchWifi">Switch ESP32 to Wi-Fi via BLE</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Live Transfer Progress</h2>
+        <span class="badge live" id="liveBadge">ACTIVE · 72%</span>
+      </div>
+
+      <div class="pipeline">
+        <div class="stage done">
+          <div class="mark">✓ 1</div>
+          <p>Compressed</p>
+          <span>648 KB ready</span>
+        </div>
+        <div class="stage done">
+          <div class="mark">✓ 2</div>
+          <p>Space Checked</p>
+          <span>LittleFS has room</span>
+        </div>
+        <div class="stage active">
+          <div class="mark">● 3</div>
+          <p id="stage3Title">Sending via Wi-Fi</p>
+          <span id="stage3Meta">72% · 34.2 KB/s</span>
+        </div>
+        <div class="stage wait">
+          <div class="mark">○ 4</div>
+          <p>SHA-256 Verify &amp; Auto-Play</p>
+          <span>Then start playback</span>
+        </div>
+      </div>
+
+      <div class="bar" aria-hidden="true"><i id="progressFill"></i></div>
+      <p class="status-note">ESP32 paused playback while writing LittleFS flash — your video &amp; music will start automatically when complete.</p>
+      <div class="dest">
+        <span class="chip">📺 Screen: cruel_angels_thesis.evav</span>
+        <span class="chip">🔊 Speaker: cruel_angels_thesis.mp3 (Synced)</span>
+      </div>
+    </div>
+
+    <div class="gap"></div>
+
+    <div class="page-kicker">
+      <h1>Page 6 · Device Library, Mixer &amp; Settings</h1>
+      <span>companion · library</span>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Now Playing Where</h2>
+        <span class="badge" id="linkPill">Unlinked · Image + Audio</span>
+      </div>
+      <div class="now">
+        <div class="slot">
+          <h3>📺 Screen</h3>
+          <strong>Beach_Sunset.jpg</strong>
+          <p class="meta">Image · holding on TFT</p>
+        </div>
+        <div class="slot">
+          <h3>🔊 Speaker</h3>
+          <strong>Lofi_Study.mp3</strong>
+          <p class="meta" id="speakerState">Playing · 40%</p>
+        </div>
+      </div>
+      <div class="controls">
+        <button type="button" class="btn primary" id="playPause">Pause</button>
+        <div class="vol">
+          <span>Volume</span>
+          <input type="range" id="volume" min="0" max="100" value="40" aria-label="Speaker volume">
+          <strong id="volLabel">40%</strong>
+        </div>
+        <button type="button" class="btn ghost" id="syncToggle">Sync Screen + Speaker</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Device Library</h2>
+        <span class="meta">LittleFS · 4 files</span>
+      </div>
+      <div class="filters" role="tablist" aria-label="Library filters">
+        <button type="button" class="pill active" data-filter="all">All (4)</button>
+        <button type="button" class="pill" data-filter="video">Videos (2)</button>
+        <button type="button" class="pill" data-filter="image">Images (1)</button>
+        <button type="button" class="pill" data-filter="audio">Audio (1)</button>
+      </div>
+      <div class="lib">
+        <div class="row" data-kind="video">
+          <div>
+            <div class="row-title">cruel_angels_thesis</div>
+            <div class="row-sub">Video + Synced Audio · 648 KB</div>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn primary">▶ Play Synced</button>
+            <button type="button" class="btn">📺 Video Only</button>
+            <button type="button" class="btn danger" aria-label="Delete cruel_angels_thesis">🗑</button>
+          </div>
+        </div>
+        <div class="row" data-kind="video">
+          <div>
+            <div class="row-title">easy_diy_wall_art.evav</div>
+            <div class="row-sub">Video Only · 154 KB</div>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn">📺 Play on Screen</button>
+            <button type="button" class="btn danger" aria-label="Delete easy_diy_wall_art.evav">🗑</button>
+          </div>
+        </div>
+        <div class="row" data-kind="image">
+          <div>
+            <div class="row-title">beach_sunset.jpg <span class="badge on">ON SCREEN</span></div>
+            <div class="row-sub">Image · 18 KB</div>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn danger" aria-label="Delete beach_sunset.jpg">🗑</button>
+          </div>
+        </div>
+        <div class="row" data-kind="audio">
+          <div>
+            <div class="row-title">lofi_study.mp3 <span class="badge live">ON SPEAKER</span></div>
+            <div class="row-sub">Audio · 220 KB</div>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn">🔊 Play on Speaker</button>
+            <button type="button" class="btn danger" aria-label="Delete lofi_study.mp3">🗑</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Device &amp; Radio Settings</h2>
+        <span class="badge">DevKit V1</span>
+      </div>
+      <div class="settings-grid">
+        <div>
+          <p class="meta"><strong>Radio Mode</strong></p>
+          <div class="radio-switch">
+            <button type="button" class="btn active" id="modeWifi">Wi-Fi Mode</button>
+            <button type="button" class="btn" id="modeBle">BLE Mode</button>
+          </div>
+          <p class="heap">Single-radio mode keeps ~130 KB free heap on DevKit V1.</p>
+        </div>
+        <div>
+          <p class="meta"><strong>2.4 GHz Home Wi-Fi Setup</strong></p>
+          <div class="field">
+            <label for="ssid">SSID</label>
+            <input id="ssid" type="text" value="Home-2G" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="pass">Password</label>
+            <input id="pass" type="password" value="evapulse" autocomplete="off">
+          </div>
+          <button type="button" class="btn primary" id="saveWifi">Save &amp; Connect</button>
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <button type="button" class="btn danger" id="clearAll">Clear All Storage</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var wifiCard = document.getElementById("wifiCard");
+      var bleCard = document.getElementById("bleCard");
+      var bleTip = document.getElementById("bleTip");
+      var methodBadge = document.getElementById("methodBadge");
+      var etaLine = document.getElementById("etaLine");
+      var stage3Title = document.getElementById("stage3Title");
+      var stage3Meta = document.getElementById("stage3Meta");
+      var liveBadge = document.getElementById("liveBadge");
+      var progressFill = document.getElementById("progressFill");
+
+      function selectMethod(kind) {
+        var wifi = kind === "wifi";
+        wifiCard.classList.toggle("selected", wifi);
+        bleCard.classList.toggle("selected", !wifi);
+        wifiCard.setAttribute("aria-checked", wifi ? "true" : "false");
+        bleCard.setAttribute("aria-checked", wifi ? "false" : "true");
+        bleTip.classList.toggle("show", !wifi);
+        if (wifi) {
+          methodBadge.textContent = "Wi-Fi · Recommended";
+          etaLine.innerHTML = "Estimated time <strong>~12 sec</strong> for <strong>648 KB</strong> via Wi-Fi at ~30–200 KB/s.";
+          stage3Title.textContent = "Sending via Wi-Fi";
+          stage3Meta.textContent = "72% · 34.2 KB/s";
+          liveBadge.textContent = "ACTIVE · 72%";
+          progressFill.style.width = "72%";
+        } else {
+          methodBadge.textContent = "Bluetooth LE · Direct";
+          etaLine.innerHTML = "Estimated time <strong>~54 sec</strong> for <strong>648 KB</strong> via Bluetooth LE at ~12 KB/s.";
+          stage3Title.textContent = "Sending via Bluetooth LE";
+          stage3Meta.textContent = "38% · 11.8 KB/s";
+          liveBadge.textContent = "ACTIVE · 38%";
+          progressFill.style.width = "38%";
+        }
+      }
+
+      wifiCard.addEventListener("click", function () { selectMethod("wifi"); });
+      bleCard.addEventListener("click", function () { selectMethod("ble"); });
+      document.getElementById("switchWifi").addEventListener("click", function () { selectMethod("wifi"); });
+
+      var pills = document.querySelectorAll(".pill");
+      var rows = document.querySelectorAll(".row");
+      pills.forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          pills.forEach(function (p) { p.classList.remove("active"); });
+          pill.classList.add("active");
+          var filter = pill.getAttribute("data-filter");
+          rows.forEach(function (row) {
+            var show = filter === "all" || row.getAttribute("data-kind") === filter;
+            row.classList.toggle("hidden", !show);
+          });
+        });
+      });
+
+      var playing = true;
+      var playPause = document.getElementById("playPause");
+      var speakerState = document.getElementById("speakerState");
+      var volume = document.getElementById("volume");
+      var volLabel = document.getElementById("volLabel");
+
+      function refreshSpeaker() {
+        speakerState.textContent = (playing ? "Playing" : "Paused") + " · " + volume.value + "%";
+        volLabel.textContent = volume.value + "%";
+        playPause.textContent = playing ? "Pause" : "Play";
+      }
+
+      playPause.addEventListener("click", function () {
+        playing = !playing;
+        refreshSpeaker();
+      });
+      volume.addEventListener("input", refreshSpeaker);
+
+      var linked = false;
+      var linkPill = document.getElementById("linkPill");
+      var syncToggle = document.getElementById("syncToggle");
+      syncToggle.addEventListener("click", function () {
+        linked = !linked;
+        linkPill.textContent = linked ? "Synced · Screen + Speaker" : "Unlinked · Image + Audio";
+        syncToggle.textContent = linked ? "Unlink / Sync" : "Sync Screen + Speaker";
+      });
+
+      var modeWifi = document.getElementById("modeWifi");
+      var modeBle = document.getElementById("modeBle");
+      modeWifi.addEventListener("click", function () {
+        modeWifi.classList.add("active");
+        modeBle.classList.remove("active");
+      });
+      modeBle.addEventListener("click", function () {
+        modeBle.classList.add("active");
+        modeWifi.classList.remove("active");
+      });
+    })();
+  </script>
+</body>
+</html>
