@@ -1,0 +1,375 @@
+import { Palette } from "theme.slint";
+import { NavIcon, LibraryRowData, TransferLogRowData } from "components.slint";
+import { HomePage } from "home.slint";
+import { SendWizardPage } from "send_wizard.slint";
+import { LibraryPage } from "library.slint";
+import { LogsPage } from "logs.slint";
+
+component TabButton inherits Rectangle {
+    in property <int> kind: 0;
+    in property <bool> active: false;
+    callback clicked();
+    background: transparent;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            NavIcon {
+                kind: root.kind;
+                active: root.active;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 2.5px;
+                border-radius: 1.25px;
+                background: root.active ? Palette.mint : transparent;
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MainWindow inherits Window {
+    title: "EvaPulse";
+    preferred-width: 360px;
+    preferred-height: 800px;
+    min-width: 320px;
+    min-height: 560px;
+    background: Palette.shell;
+    default-font-size: 13px;
+
+    in property <length> top-inset: 0px;
+    in property <length> bottom-inset: 0px;
+
+    in-out property <int> current-tab: 0;
+
+    // Home
+    in property <bool> connected: false;
+    in property <string> transport: "wifi";
+    in-out property <bool> host-open: false;
+    in-out property <string> host-draft: "evapulse.local";
+    in property <image> screen-preview;
+    in property <bool> has-screen-preview: false;
+    in property <string> screen-title: "Nothing playing";
+    in property <string> screen-kind: "Nothing playing";
+    in property <string> speaker-status: "Muted";
+    in-out property <int> volume: 62;
+    in property <bool> paused: false;
+    in property <bool> muted: false;
+    in property <bool> synced: true;
+    in property <string> error-text: "";
+
+    callback tab-changed(int);
+    callback toggle-host();
+    callback save-host(string);
+    callback send-media();
+    callback change-screen();
+    callback change-sound();
+    callback volume-changed(int);
+    callback toggle-pause();
+    callback toggle-mute();
+    callback set-synced(bool);
+
+    // Send wizard
+    in-out property <int> send-step: 1;
+    in-out property <int> send-mode: 0;
+    in property <string> visual-file-name: "";
+    in property <string> audio-file-name: "";
+    in property <bool> busy: false;
+    in property <bool> has-visual: true;
+    in-out property <int> fit-mode: 0;
+    in-out property <int> pan-choice: 1;
+    in property <float> source-aspect: 1.777;
+    in property <image> source-preview;
+    in property <bool> has-source-preview: false;
+    in property <image> device-preview;
+    in property <bool> has-device-preview: false;
+    in property <float> duration-sec: 0;
+    in-out property <bool> trim-on: false;
+    in-out property <float> trim-start: 0;
+    in-out property <float> trim-end: 0;
+    in-out property <bool> include-sound: true;
+    in-out property <int> quality-preset: 0;
+    in property <bool> preparing: false;
+    in property <string> send-title: "";
+    in property <image> send-thumb;
+    in property <bool> has-send-thumb: false;
+    in property <string> screen-pill: "";
+    in property <string> speaker-pill: "No Sound";
+    in-out property <string> send-transport: "wifi";
+    in property <float> transfer-percent: 0;
+    in property <bool> transfer-busy: false;
+    in property <bool> transfer-sent: false;
+
+    callback set-send-mode(int);
+    callback pick-visual();
+    callback pick-audio();
+    callback choose-continue();
+    callback set-fit-mode(int);
+    callback set-pan(int);
+    callback set-trim-on(bool);
+    callback trim-start-changed(float);
+    callback trim-end-changed(float);
+    callback toggle-include-sound();
+    callback set-quality(int);
+    callback prepare-continue();
+    callback send-back();
+    callback set-send-transport(string);
+    callback start-send();
+    callback go-home();
+
+    // Library
+    in-out property <int> library-filter: 0;
+    in property <[LibraryRowData]> library-rows;
+    in property <string> library-transport: "wifi";
+    in-out property <bool> wifi-setup-open: false;
+    in-out property <string> wifi-ssid: "";
+    in-out property <string> wifi-password: "";
+    in-out property <bool> clear-confirm: false;
+
+    callback set-library-filter(int);
+    callback play-both(string);
+    callback play-screen(string);
+    callback play-speaker(string);
+    callback delete-item(string);
+    callback set-library-transport(string);
+    callback toggle-wifi-setup();
+    callback save-wifi(string, string);
+    callback request-clear-all();
+    callback confirm-clear-all();
+    callback cancel-clear-all();
+
+    // Logs
+    in-out property <int> log-filter: 0;
+    in property <[TransferLogRowData]> log-rows;
+    in property <bool> wifi-connected: false;
+    in property <string> wifi-label: "http://evapulse.local";
+    in property <string> wifi-avg-label: "—";
+    in property <bool> ble-connected: false;
+    in property <string> ble-label: "EvaPulse-Sync";
+    in property <string> ble-avg-label: "—";
+
+    callback set-log-filter(int);
+    callback clear-logs();
+    callback toggle-log(string);
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        Rectangle {
+            height: root.top-inset;
+            background: Palette.shell;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: Palette.shell;
+
+            if root.current-tab == 0: HomePage {
+                width: 100%;
+                height: 100%;
+                connected: root.connected;
+                transport: root.transport;
+                host-open <=> root.host-open;
+                host-draft <=> root.host-draft;
+                screen-preview: root.screen-preview;
+                has-screen-preview: root.has-screen-preview;
+                screen-title: root.screen-title;
+                screen-kind: root.screen-kind;
+                speaker-status: root.speaker-status;
+                volume <=> root.volume;
+                paused: root.paused;
+                muted: root.muted;
+                synced: root.synced;
+                error-text: root.error-text;
+                toggle-host => { root.toggle-host(); }
+                save-host(host) => { root.save-host(host); }
+                send-media => {
+                    root.current-tab = 1;
+                    root.send-media();
+                    root.tab-changed(1);
+                }
+                change-screen => {
+                    root.current-tab = 2;
+                    root.change-screen();
+                    root.tab-changed(2);
+                }
+                change-sound => {
+                    root.current-tab = 2;
+                    root.change-sound();
+                    root.tab-changed(2);
+                }
+                volume-changed(v) => { root.volume-changed(v); }
+                toggle-pause => { root.toggle-pause(); }
+                toggle-mute => { root.toggle-mute(); }
+                set-synced(v) => { root.set-synced(v); }
+            }
+
+            if root.current-tab == 1: SendWizardPage {
+                width: 100%;
+                height: 100%;
+                send-step: root.send-step;
+                send-mode <=> root.send-mode;
+                visual-file-name: root.visual-file-name;
+                audio-file-name: root.audio-file-name;
+                busy: root.busy;
+                has-visual: root.has-visual;
+                fit-mode <=> root.fit-mode;
+                pan-choice <=> root.pan-choice;
+                source-aspect: root.source-aspect;
+                source-preview: root.source-preview;
+                has-source-preview: root.has-source-preview;
+                device-preview: root.device-preview;
+                has-device-preview: root.has-device-preview;
+                duration-sec: root.duration-sec;
+                trim-on <=> root.trim-on;
+                trim-start <=> root.trim-start;
+                trim-end <=> root.trim-end;
+                include-sound <=> root.include-sound;
+                quality-preset <=> root.quality-preset;
+                preparing: root.preparing;
+                send-title: root.send-title;
+                send-thumb: root.send-thumb;
+                has-send-thumb: root.has-send-thumb;
+                screen-pill: root.screen-pill;
+                speaker-pill: root.speaker-pill;
+                send-transport <=> root.send-transport;
+                transfer-percent: root.transfer-percent;
+                transfer-busy: root.transfer-busy;
+                transfer-sent: root.transfer-sent;
+                error-text: root.error-text;
+                set-send-mode(m) => { root.set-send-mode(m); }
+                pick-visual => { root.pick-visual(); }
+                pick-audio => { root.pick-audio(); }
+                choose-continue => { root.choose-continue(); }
+                set-fit-mode(m) => { root.set-fit-mode(m); }
+                set-pan(p) => { root.set-pan(p); }
+                set-trim-on(v) => { root.set-trim-on(v); }
+                trim-start-changed(v) => { root.trim-start-changed(v); }
+                trim-end-changed(v) => { root.trim-end-changed(v); }
+                toggle-include-sound => { root.toggle-include-sound(); }
+                set-quality(q) => { root.set-quality(q); }
+                prepare-continue => { root.prepare-continue(); }
+                send-back => { root.send-back(); }
+                set-send-transport(t) => { root.set-send-transport(t); }
+                start-send => { root.start-send(); }
+                go-home => {
+                    root.current-tab = 0;
+                    root.go-home();
+                    root.tab-changed(0);
+                }
+            }
+
+            if root.current-tab == 2: LibraryPage {
+                width: 100%;
+                height: 100%;
+                library-filter: root.library-filter;
+                library-rows: root.library-rows;
+                library-transport: root.library-transport;
+                wifi-setup-open <=> root.wifi-setup-open;
+                wifi-ssid <=> root.wifi-ssid;
+                wifi-password <=> root.wifi-password;
+                clear-confirm <=> root.clear-confirm;
+                error-text: root.error-text;
+                set-library-filter(f) => {
+                    root.library-filter = f;
+                    root.set-library-filter(f);
+                }
+                play-both(id) => { root.play-both(id); }
+                play-screen(id) => { root.play-screen(id); }
+                play-speaker(id) => { root.play-speaker(id); }
+                delete-item(id) => { root.delete-item(id); }
+                set-library-transport(t) => { root.set-library-transport(t); }
+                toggle-wifi-setup => { root.toggle-wifi-setup(); }
+                save-wifi(ssid, password) => { root.save-wifi(ssid, password); }
+                request-clear-all => { root.request-clear-all(); }
+                confirm-clear-all => { root.confirm-clear-all(); }
+                cancel-clear-all => { root.cancel-clear-all(); }
+            }
+
+            if root.current-tab == 3: LogsPage {
+                width: 100%;
+                height: 100%;
+                log-filter: root.log-filter;
+                log-rows: root.log-rows;
+                wifi-connected: root.wifi-connected;
+                wifi-label: root.wifi-label;
+                wifi-avg-label: root.wifi-avg-label;
+                ble-connected: root.ble-connected;
+                ble-label: root.ble-label;
+                ble-avg-label: root.ble-avg-label;
+                error-text: root.error-text;
+                set-log-filter(f) => {
+                    root.log-filter = f;
+                    root.set-log-filter(f);
+                }
+                clear-logs => { root.clear-logs(); }
+                toggle-log(id) => { root.toggle-log(id); }
+            }
+        }
+
+        Rectangle {
+            height: 64px + root.bottom-inset;
+            background: Palette.shell;
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                width: 100%;
+                background: Palette.line;
+            }
+            HorizontalLayout {
+                padding-bottom: root.bottom-inset;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 0px;
+                TabButton {
+                    horizontal-stretch: 1;
+                    kind: 0;
+                    active: root.current-tab == 0;
+                    clicked => {
+                        root.current-tab = 0;
+                        root.tab-changed(0);
+                    }
+                }
+                TabButton {
+                    horizontal-stretch: 1;
+                    kind: 1;
+                    active: root.current-tab == 1;
+                    clicked => {
+                        root.current-tab = 1;
+                        root.tab-changed(1);
+                    }
+                }
+                TabButton {
+                    horizontal-stretch: 1;
+                    kind: 2;
+                    active: root.current-tab == 2;
+                    clicked => {
+                        root.current-tab = 2;
+                        root.tab-changed(2);
+                    }
+                }
+                TabButton {
+                    horizontal-stretch: 1;
+                    kind: 3;
+                    active: root.current-tab == 3;
+                    clicked => {
+                        root.current-tab = 3;
+                        root.tab-changed(3);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export { MainWindow, LibraryRowData, TransferLogRowData }

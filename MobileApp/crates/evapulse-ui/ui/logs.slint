@@ -1,0 +1,233 @@
+import { Palette } from "theme.slint";
+import { Card, PillBtn, SubtleBtn, ConnDot, KindPill, ErrorNote, Hairline, TransferLogRowData } from "components.slint";
+
+component ConnTile inherits Rectangle {
+    in property <string> radio;
+    in property <color> tone: Palette.sky;
+    in property <bool> connected: false;
+    in property <string> state-label: "Offline";
+    in property <string> meta: "";
+    background: Palette.shell;
+    border-radius: 10px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            Text {
+                text: root.radio;
+                color: root.tone;
+                font-size: 12px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    ConnDot { on: root.connected; }
+                }
+                Text {
+                    text: root.state-label;
+                    color: Palette.text;
+                    font-size: 12px;
+                    font-weight: 650;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            text: root.meta;
+            color: Palette.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component LogRow inherits Rectangle {
+    in property <TransferLogRowData> item;
+    callback tapped(string);
+    background: transparent;
+
+    VerticalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.item.title;
+                color: Palette.text;
+                font-size: 14px;
+                font-weight: 650;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            KindPill {
+                label: root.item.transport == "ble" ? "Bluetooth" : "Wi-Fi";
+                fill: root.item.transport == "ble" ? Palette.lav : Palette.sky;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.item.ok ? "✓ Sent" : "✕ Failed";
+                color: root.item.ok ? Palette.mint : Palette.err;
+                font-size: 12px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.item.time-label;
+                color: Palette.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.item.stats-line;
+            color: Palette.muted;
+            font-size: 12px;
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Palette.shell;
+            clip: true;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                height: 100%;
+                width: parent.width * (max(0, min(100, root.item.speed-percent)) / 100);
+                background: !root.item.ok ? Palette.err : (root.item.transport == "ble" ? Palette.lav : Palette.mint);
+                opacity: root.item.ok ? 1.0 : 0.7;
+            }
+        }
+        if root.item.expanded: Text {
+            text: root.item.detail;
+            color: Palette.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.tapped(root.item.id); }
+    }
+}
+
+export component LogsPage inherits Rectangle {
+    in property <int> log-filter: 0;
+    in property <[TransferLogRowData]> log-rows;
+    in property <bool> wifi-connected: false;
+    in property <string> wifi-label: "http://evapulse.local";
+    in property <string> wifi-avg-label: "—";
+    in property <bool> ble-connected: false;
+    in property <string> ble-label: "EvaPulse-Sync";
+    in property <string> ble-avg-label: "—";
+    in property <string> error-text: "";
+
+    callback set-log-filter(int);
+    callback clear-logs();
+    callback toggle-log(string);
+
+    background: Palette.shell;
+
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        content := VerticalLayout {
+            width: flick.width;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 16px;
+            padding-bottom: 20px;
+            spacing: 14px;
+            alignment: start;
+
+            Text {
+                text: "Transfer Logs";
+                color: Palette.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                PillBtn {
+                    label: "All";
+                    active: root.log-filter == 0;
+                    clicked => { root.set-log-filter(0); }
+                }
+                PillBtn {
+                    label: "Wi-Fi";
+                    active: root.log-filter == 1;
+                    clicked => { root.set-log-filter(1); }
+                }
+                PillBtn {
+                    label: "Bluetooth";
+                    active: root.log-filter == 2;
+                    clicked => { root.set-log-filter(2); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                SubtleBtn {
+                    label: "Clear";
+                    clicked => { root.clear-logs(); }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    ConnTile {
+                        radio: "Wi-Fi";
+                        tone: Palette.sky;
+                        connected: root.wifi-connected;
+                        state-label: root.wifi-connected ? "Connected" : "Offline";
+                        meta: "\{root.wifi-label} · Avg \{root.wifi-avg-label}";
+                    }
+                    ConnTile {
+                        radio: "Bluetooth";
+                        tone: Palette.lav;
+                        connected: root.ble-connected;
+                        state-label: root.ble-connected ? "Connected" : "Standby";
+                        meta: "\{root.ble-label} · Avg \{root.ble-avg-label}";
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    if root.log-rows.length == 0: Text {
+                        text: "No transfers in this view.";
+                        color: Palette.muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        height: 72px;
+                        vertical-alignment: center;
+                    }
+                    for row[idx] in root.log-rows: VerticalLayout {
+                        spacing: 0px;
+                        LogRow {
+                            item: row;
+                            tapped(id) => { root.toggle-log(id); }
+                        }
+                        if idx < root.log-rows.length - 1: Hairline { }
+                    }
+                }
+            }
+
+            ErrorNote { message: root.error-text; }
+        }
+    }
+}
