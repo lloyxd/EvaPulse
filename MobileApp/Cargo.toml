@@ -16,7 +16,6 @@ default-members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-authors = ["EvaPulse Contributors"]
 
 [workspace.dependencies]
 evapulse-core = { path = "crates/evapulse-core" }
