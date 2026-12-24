@@ -1,0 +1,311 @@
+import { Palette, Fmt } from "theme.slint";
+import {
+    Card, ConnDot, MintCta, GhostBtn, FieldBox, VolumeSlider, ErrorNote, PillBtn
+} from "components.slint";
+
+export component HomePage inherits Rectangle {
+    in property <bool> connected: false;
+    in property <string> transport: "wifi";
+    in-out property <bool> host-open: false;
+    in-out property <string> host-draft: "evapulse.local";
+    in property <image> screen-preview;
+    in property <bool> has-screen-preview: false;
+    in property <string> screen-title: "Nothing playing";
+    in property <string> screen-kind: "Nothing playing";
+    in property <string> speaker-status: "Muted";
+    in-out property <int> volume: 62;
+    in property <bool> paused: false;
+    in property <bool> muted: false;
+    in property <bool> synced: true;
+    in property <string> error-text: "";
+
+    callback toggle-host();
+    callback save-host(string);
+    callback send-media();
+    callback change-screen();
+    callback change-sound();
+    callback volume-changed(int);
+    callback toggle-pause();
+    callback toggle-mute();
+    callback set-synced(bool);
+
+    background: Palette.shell;
+
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        content := VerticalLayout {
+            width: flick.width;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 16px;
+            padding-bottom: 20px;
+            spacing: 14px;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: stretch;
+                Text {
+                    text: "EvaPulse";
+                    color: Palette.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    height: 38px;
+                    border-radius: 19px;
+                    border-width: 1px;
+                    border-color: Palette.line;
+                    background: Palette.card;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 7px;
+                        alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            ConnDot { on: root.connected; }
+                        }
+                        Text {
+                            text: Fmt.connection-label(root.connected, root.transport);
+                            color: Palette.text;
+                            font-size: 12px;
+                            font-weight: 550;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.host-open = !root.host-open;
+                            root.toggle-host();
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                MintCta {
+                    label: "+ Send Media";
+                    btn-height: 40px;
+                    clicked => { root.send-media(); }
+                }
+            }
+
+            if root.host-open: Card {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    Text {
+                        text: "Wi-Fi address";
+                        color: Palette.muted;
+                        font-size: 11px;
+                        font-weight: 650;
+                    }
+                    FieldBox {
+                        value <=> root.host-draft;
+                        placeholder: "evapulse.local";
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        MintCta {
+                            label: "Save";
+                            clicked => { root.save-host(root.host-draft); }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 0px;
+                    HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            height: 24px;
+                            border-radius: 12px;
+                            background: Palette.sky-tint;
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                Text {
+                                    text: "SCREEN";
+                                    color: Palette.sky;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 14px; }
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 168px;
+                            height: 168px;
+                            border-radius: 16px;
+                            background: Palette.shell;
+                            clip: true;
+                            if root.has-screen-preview: Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.screen-preview;
+                                image-fit: cover;
+                            }
+                            if !root.has-screen-preview: Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "Nothing playing";
+                                color: Palette.muted;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle { height: 16px; }
+                    Text {
+                        text: root.screen-title;
+                        color: Palette.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 4px; }
+                    Text {
+                        text: root.screen-kind;
+                        color: Palette.muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle { height: 16px; }
+                    GhostBtn {
+                        label: "Change Screen";
+                        btn-height: 40px;
+                        clicked => { root.change-screen(); }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 0px;
+                    HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            height: 24px;
+                            border-radius: 12px;
+                            background: Palette.peach-tint;
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                Text {
+                                    text: "SPEAKER";
+                                    color: Palette.peach;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 14px; }
+                    Rectangle {
+                        background: Palette.shell;
+                        border-radius: 10px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 0px;
+                            Text {
+                                text: root.speaker-status;
+                                color: Palette.text;
+                                font-size: 18px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                                min-height: 48px;
+                            }
+                            Rectangle { height: 10px; }
+                            Text {
+                                text: "Volume";
+                                color: Palette.muted;
+                                font-size: 12px;
+                            }
+                            VolumeSlider {
+                                value: root.muted ? 0 : root.volume;
+                                changed(v) => {
+                                    root.volume = v;
+                                    root.volume-changed(v);
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                GhostBtn {
+                                    horizontal-stretch: 1;
+                                    fill: Palette.card;
+                                    label: root.paused ? "Play" : "Pause";
+                                    btn-height: 40px;
+                                    clicked => { root.toggle-pause(); }
+                                }
+                                GhostBtn {
+                                    horizontal-stretch: 1;
+                                    fill: Palette.card;
+                                    label: root.muted ? "Unmute" : "Mute";
+                                    btn-height: 40px;
+                                    clicked => { root.toggle-mute(); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 14px; }
+                    GhostBtn {
+                        label: "Change Sound";
+                        btn-height: 40px;
+                        clicked => { root.change-sound(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Palette.card;
+                border-radius: 23px;
+                border-width: 1px;
+                border-color: Palette.line;
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    PillBtn {
+                        horizontal-stretch: 1;
+                        font-px: 11px;
+                        pad-x: 8px;
+                        label: "Synced (Video + Sound)";
+                        active: root.synced;
+                        active-fill: Palette.mint;
+                        clicked => { root.set-synced(true); }
+                    }
+                    PillBtn {
+                        horizontal-stretch: 1;
+                        font-px: 11px;
+                        pad-x: 8px;
+                        label: "Separate (Screen + Sound)";
+                        active: !root.synced;
+                        active-fill: Palette.lav;
+                        clicked => { root.set-synced(false); }
+                    }
+                }
+            }
+
+            ErrorNote { message: root.error-text; }
+        }
+    }
+}
