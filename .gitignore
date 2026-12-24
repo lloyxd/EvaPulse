@@ -39,3 +39,15 @@ desktop.ini
 CompanionApp/frontend/node_modules/
 CompanionApp/frontend/dist/
 CompanionApp/data/
+
+# Rust Android mobile app generated artifacts
+MobileApp/target/
+MobileApp/android/.gradle/
+MobileApp/android/app/build/
+MobileApp/android/build/
+MobileApp/android/local.properties
+MobileApp/android/app/src/main/jniLibs/
+*.apk
+*.aab
+*.keystore
+*.jks
