@@ -1,0 +1,825 @@
+import { Palette, Fmt } from "theme.slint";
+import {
+    Card, MintCta, SubtleBtn, PillBtn, DropWell, DestPill, TrimRange, SoundToggle, ErrorNote
+} from "components.slint";
+
+component ModeCard inherits Rectangle {
+    in property <string> title;
+    in property <string> copy;
+    in property <string> icon-commands;
+    in property <color> icon-stroke: Palette.mint;
+    in property <bool> selected: false;
+    callback clicked();
+    min-height: 88px;
+    background: Palette.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.selected ? Palette.mint : Palette.line;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: Palette.shell;
+                Path {
+                    x: 9px;
+                    y: 9px;
+                    width: 18px;
+                    height: 18px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.icon-commands;
+                    fill: transparent;
+                    stroke: root.icon-stroke;
+                    stroke-width: 1.7px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Palette.text;
+                font-size: 14px;
+                font-weight: 650;
+            }
+            Text {
+                text: root.copy;
+                color: Palette.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component FrameCard inherits Rectangle {
+    in property <string> title;
+    in property <string> copy;
+    in property <bool> selected: false;
+    callback clicked();
+    min-height: 76px;
+    background: Palette.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.selected ? Palette.mint : Palette.line;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        Text {
+            text: root.title;
+            color: root.selected ? Palette.mint : Palette.text;
+            font-size: 14px;
+            font-weight: 650;
+        }
+        Text {
+            text: root.copy;
+            color: Palette.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MethodCard inherits Rectangle {
+    in property <string> title;
+    in property <string> copy;
+    in property <string> icon-commands;
+    in property <color> icon-stroke: Palette.sky;
+    in property <bool> selected: false;
+    in property <bool> recommended: false;
+    callback clicked();
+    min-height: 128px;
+    background: Palette.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.selected ? Palette.mint : Palette.line;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: Palette.shell;
+                Path {
+                    x: 8px;
+                    y: 8px;
+                    width: 20px;
+                    height: 20px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.icon-commands;
+                    fill: transparent;
+                    stroke: root.icon-stroke;
+                    stroke-width: 1.8px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.recommended: Rectangle {
+                height: 22px;
+                border-radius: 11px;
+                background: Palette.mint;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text {
+                        text: "Recommended";
+                        color: Palette.shell;
+                        font-size: 10px;
+                        font-weight: 750;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.title;
+            color: Palette.text;
+            font-size: 14px;
+            font-weight: 650;
+        }
+        Text {
+            text: root.copy;
+            color: Palette.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SendWizardPage inherits Rectangle {
+    in property <int> send-step: 1;
+    in-out property <int> send-mode: 0;
+    in property <string> visual-file-name: "";
+    in property <string> audio-file-name: "";
+    in property <bool> busy: false;
+    in property <bool> has-visual: true;
+    in-out property <int> fit-mode: 0;
+    in-out property <int> pan-choice: 1;
+    in property <float> source-aspect: 1.777;
+    in property <image> source-preview;
+    in property <bool> has-source-preview: false;
+    in property <image> device-preview;
+    in property <bool> has-device-preview: false;
+    in property <float> duration-sec: 0;
+    in-out property <bool> trim-on: false;
+    in-out property <float> trim-start: 0;
+    in-out property <float> trim-end: 0;
+    in-out property <bool> include-sound: true;
+    in-out property <int> quality-preset: 0;
+    in property <bool> preparing: false;
+    in property <string> send-title: "";
+    in property <image> send-thumb;
+    in property <bool> has-send-thumb: false;
+    in property <string> screen-pill: "";
+    in property <string> speaker-pill: "No Sound";
+    in-out property <string> send-transport: "wifi";
+    in property <float> transfer-percent: 0;
+    in property <bool> transfer-busy: false;
+    in property <bool> transfer-sent: false;
+    in property <string> error-text: "";
+
+    callback set-send-mode(int);
+    callback pick-visual();
+    callback pick-audio();
+    callback choose-continue();
+    callback set-fit-mode(int);
+    callback set-pan(int);
+    callback set-trim-on(bool);
+    callback trim-start-changed(float);
+    callback trim-end-changed(float);
+    callback toggle-include-sound();
+    callback set-quality(int);
+    callback prepare-continue();
+    callback send-back();
+    callback set-send-transport(string);
+    callback start-send();
+    callback go-home();
+
+    property <bool> can-continue-choose: !root.busy && (
+        root.send-mode == 2 ? root.audio-file-name != "" : root.visual-file-name != ""
+    );
+    property <string> step-title: root.send-step == 1
+        ? "Send Media"
+        : root.send-step == 2
+        ? (root.has-visual ? "Frame & Prepare" : "Prepare")
+        : "Send to EvaPulse";
+    property <float> aspect: root.source-aspect > 0.01 ? root.source-aspect : 1.777;
+    property <bool> landscape: root.aspect >= 1;
+    property <float> crop-w: root.landscape ? (1 / root.aspect) : 1;
+    property <float> crop-h: root.landscape ? 1 : root.aspect;
+    property <float> crop-x: root.landscape
+        ? (root.pan-choice == 0 ? 0 : root.pan-choice == 2 ? (1 - root.crop-w) : (1 - root.crop-w) / 2)
+        : 0;
+    property <float> crop-y: root.landscape ? 0 : (1 - root.crop-h) / 2;
+    property <bool> sound-locked: root.send-mode == 1 || root.send-mode == 2;
+    property <string> progress-label: root.transfer-sent
+        ? "Sent & playing on EvaPulse!"
+        : root.transfer-busy
+        ? "Sending to EvaPulse… \{Math.round(root.transfer-percent)}%"
+        : "Ready to send";
+
+    background: Palette.shell;
+
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        content := VerticalLayout {
+            width: flick.width;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 16px;
+            padding-bottom: 20px;
+            spacing: 14px;
+            alignment: start;
+
+            Text {
+                text: root.step-title;
+                color: Palette.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.send-step > 1 ? "1. Choose ✓" : "1. Choose";
+                    color: root.send-step == 1 ? Palette.text : Palette.mint;
+                    font-size: 12px;
+                    font-weight: root.send-step == 1 ? 700 : 550;
+                }
+                Text { text: "·"; color: Palette.muted; font-size: 12px; opacity: 0.55; }
+                Text {
+                    text: root.send-step > 2 ? "2. Frame ✓" : "2. Frame";
+                    color: root.send-step == 2 ? Palette.text : (root.send-step > 2 ? Palette.mint : Palette.muted);
+                    font-size: 12px;
+                    font-weight: root.send-step == 2 ? 700 : 550;
+                }
+                Text { text: "·"; color: Palette.muted; font-size: 12px; opacity: 0.55; }
+                Text {
+                    text: "3. Send";
+                    color: root.send-step == 3 ? Palette.text : Palette.muted;
+                    font-size: 12px;
+                    font-weight: root.send-step == 3 ? 700 : 550;
+                }
+            }
+
+            if root.send-step == 1: VerticalLayout {
+                spacing: 12px;
+                ModeCard {
+                    title: "Video + Sound";
+                    copy: "Plays video on screen and its sound on speaker";
+                    icon-commands: "M4.5 5 H13.5 A1.5 1.5 0 0 1 15 6.5 V13.5 A1.5 1.5 0 0 1 13.5 15 H4.5 A1.5 1.5 0 0 1 3 13.5 V6.5 A1.5 1.5 0 0 1 4.5 5 Z M17 9.5 V14.5 M19.5 8 V16";
+                    icon-stroke: Palette.mint;
+                    selected: root.send-mode == 0;
+                    clicked => {
+                        root.send-mode = 0;
+                        root.set-send-mode(0);
+                    }
+                }
+                ModeCard {
+                    title: "Video Only";
+                    copy: "Plays on screen with no sound";
+                    icon-commands: "M5 5 H19 A2 2 0 0 1 21 7 V17 A2 2 0 0 1 19 19 H5 A2 2 0 0 1 3 17 V7 A2 2 0 0 1 5 5 Z M10 9 L15 12 L10 15 Z";
+                    icon-stroke: Palette.sky;
+                    selected: root.send-mode == 1;
+                    clicked => {
+                        root.send-mode = 1;
+                        root.set-send-mode(1);
+                    }
+                }
+                ModeCard {
+                    title: "Sound Only";
+                    copy: "Plays music on speaker, keeps screen as is";
+                    icon-commands: "M4 10 V14 H7 L12 18 V6 L7 10 H4 Z M16 9.5 A3.5 3.5 0 0 1 16 14.5";
+                    icon-stroke: Palette.peach;
+                    selected: root.send-mode == 2;
+                    clicked => {
+                        root.send-mode = 2;
+                        root.set-send-mode(2);
+                    }
+                }
+                ModeCard {
+                    title: "Image or Mix";
+                    copy: "Pick screen visual and speaker sound separately";
+                    icon-commands: "M4.5 6 H11.5 A1.5 1.5 0 0 1 13 7.5 V14.5 A1.5 1.5 0 0 1 11.5 16 H4.5 A1.5 1.5 0 0 1 3 14.5 V7.5 A1.5 1.5 0 0 1 4.5 6 Z M16 9 V15 M19 8 V16";
+                    icon-stroke: Palette.lav;
+                    selected: root.send-mode == 3;
+                    clicked => {
+                        root.send-mode = 3;
+                        root.set-send-mode(3);
+                    }
+                }
+
+                if root.send-mode == 0: Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Text { text: "Screen + Speaker"; color: Palette.mint; font-size: 13px; font-weight: 650; }
+                        DropWell {
+                            file-name: root.visual-file-name;
+                            hint: "Tap to pick a video file";
+                            tapped => { root.pick-visual(); }
+                        }
+                    }
+                }
+                if root.send-mode == 1: Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Text { text: "Screen Only"; color: Palette.sky; font-size: 13px; font-weight: 650; }
+                        DropWell {
+                            file-name: root.visual-file-name;
+                            hint: "Tap to pick a video or GIF";
+                            tapped => { root.pick-visual(); }
+                        }
+                    }
+                }
+                if root.send-mode == 2: Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Text { text: "Speaker Only"; color: Palette.peach; font-size: 13px; font-weight: 650; }
+                        DropWell {
+                            file-name: root.audio-file-name;
+                            hint: "Tap to pick a song or audio file";
+                            tapped => { root.pick-audio(); }
+                        }
+                    }
+                }
+                if root.send-mode == 3: VerticalLayout {
+                    spacing: 12px;
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            Text { text: "For Screen"; color: Palette.sky; font-size: 13px; font-weight: 650; }
+                            DropWell {
+                                file-name: root.visual-file-name;
+                                hint: "Tap to pick an image or video";
+                                tapped => { root.pick-visual(); }
+                            }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            Text { text: "For Speaker (Optional)"; color: Palette.peach; font-size: 13px; font-weight: 650; }
+                            DropWell {
+                                file-name: root.audio-file-name;
+                                hint: "Tap to pick a song or audio file";
+                                tapped => { root.pick-audio(); }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    MintCta {
+                        label: root.busy ? "Uploading…" : "Continue →";
+                        enabled: root.can-continue-choose;
+                        btn-height: 44px;
+                        font-px: 14px;
+                        clicked => { root.choose-continue(); }
+                    }
+                }
+            }
+
+            if root.send-step == 2: VerticalLayout {
+                spacing: 14px;
+                if root.has-visual: VerticalLayout {
+                    spacing: 12px;
+                    FrameCard {
+                        title: "Fill Screen";
+                        copy: "Crops to fill the whole screen";
+                        selected: root.fit-mode == 0;
+                        clicked => {
+                            root.fit-mode = 0;
+                            root.set-fit-mode(0);
+                        }
+                    }
+                    FrameCard {
+                        title: "Fit Whole Picture";
+                        copy: "Keeps the whole picture, with calm bars if needed";
+                        selected: root.fit-mode == 1;
+                        clicked => {
+                            root.fit-mode = 1;
+                            root.set-fit-mode(1);
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 16px;
+                            Text {
+                                text: "Original";
+                                color: Palette.muted;
+                                font-size: 12px;
+                                font-weight: 600;
+                            }
+                            orig := Rectangle {
+                                width: 100%;
+                                height: self.width * 9 / 16;
+                                border-radius: 10px;
+                                background: Palette.shell;
+                                clip: true;
+                                if root.has-source-preview: Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: root.source-preview;
+                                    image-fit: contain;
+                                }
+                                if root.fit-mode == 0 && root.landscape: Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: orig.width * root.crop-x;
+                                    height: orig.height;
+                                    background: Palette.shade;
+                                }
+                                if root.fit-mode == 0 && root.landscape: Rectangle {
+                                    x: orig.width * (root.crop-x + root.crop-w);
+                                    y: 0px;
+                                    width: orig.width * (1 - root.crop-x - root.crop-w);
+                                    height: orig.height;
+                                    background: Palette.shade;
+                                }
+                                if root.fit-mode == 0 && !root.landscape: Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: orig.width;
+                                    height: orig.height * root.crop-y;
+                                    background: Palette.shade;
+                                }
+                                if root.fit-mode == 0 && !root.landscape: Rectangle {
+                                    x: 0px;
+                                    y: orig.height * (root.crop-y + root.crop-h);
+                                    width: orig.width;
+                                    height: orig.height * (1 - root.crop-y - root.crop-h);
+                                    background: Palette.shade;
+                                }
+                                if root.fit-mode == 0: Rectangle {
+                                    x: orig.width * root.crop-x;
+                                    y: orig.height * root.crop-y;
+                                    width: orig.width * root.crop-w;
+                                    height: orig.height * root.crop-h;
+                                    background: transparent;
+                                    border-width: 2px;
+                                    border-color: Palette.mint;
+                                    border-radius: 4px;
+                                }
+                                if root.fit-mode == 1: Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    background: transparent;
+                                    border-width: 2px;
+                                    border-color: Palette.mint;
+                                    border-radius: 10px;
+                                }
+                            }
+                            if root.fit-mode == 0: HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                PillBtn {
+                                    label: "Pan Left";
+                                    ghosty: true;
+                                    active: root.pan-choice == 0;
+                                    clicked => {
+                                        root.pan-choice = 0;
+                                        root.set-pan(0);
+                                    }
+                                }
+                                PillBtn {
+                                    label: "Center";
+                                    ghosty: true;
+                                    active: root.pan-choice == 1;
+                                    clicked => {
+                                        root.pan-choice = 1;
+                                        root.set-pan(1);
+                                    }
+                                }
+                                PillBtn {
+                                    label: "Pan Right";
+                                    ghosty: true;
+                                    active: root.pan-choice == 2;
+                                    clicked => {
+                                        root.pan-choice = 2;
+                                        root.set-pan(2);
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "On EvaPulse Screen";
+                                color: Palette.sky;
+                                font-size: 12px;
+                                font-weight: 600;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 180px;
+                                    height: 180px;
+                                    border-radius: 18px;
+                                    background: Palette.device-well;
+                                    border-width: 1px;
+                                    border-color: Palette.line;
+                                    clip: true;
+                                    if root.has-device-preview: Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.device-preview;
+                                        image-fit: cover;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Trim"; color: Palette.muted; font-size: 12px; font-weight: 600; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                PillBtn {
+                                    label: "Full";
+                                    active: !root.trim-on;
+                                    enabled: root.duration-sec > 0;
+                                    clicked => {
+                                        root.trim-on = false;
+                                        root.set-trim-on(false);
+                                    }
+                                }
+                                PillBtn {
+                                    label: "Trim";
+                                    active: root.trim-on;
+                                    enabled: root.duration-sec > 0;
+                                    clicked => {
+                                        root.trim-on = true;
+                                        root.set-trim-on(true);
+                                    }
+                                }
+                            }
+                            if root.trim-on && root.duration-sec > 0: VerticalLayout {
+                                spacing: 8px;
+                                TrimRange {
+                                    duration: root.duration-sec;
+                                    start <=> root.trim-start;
+                                    end <=> root.trim-end;
+                                    start-changed(v) => { root.trim-start-changed(v); }
+                                    end-changed(v) => { root.trim-end-changed(v); }
+                                }
+                                HorizontalLayout {
+                                    Text {
+                                        text: Fmt.clock(root.trim-start);
+                                        color: Palette.muted;
+                                        font-size: 11px;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text {
+                                        text: Fmt.clock(root.trim-end);
+                                        color: Palette.muted;
+                                        font-size: 11px;
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Include Sound"; color: Palette.peach; font-size: 12px; font-weight: 600; }
+                            SoundToggle {
+                                on: root.include-sound;
+                                enabled: !root.sound-locked;
+                                toggled => {
+                                    root.include-sound = !root.include-sound;
+                                    root.toggle-include-sound();
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Auto-Optimize"; color: Palette.muted; font-size: 12px; font-weight: 600; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                PillBtn {
+                                    label: "Auto";
+                                    active: root.quality-preset == 0;
+                                    clicked => {
+                                        root.quality-preset = 0;
+                                        root.set-quality(0);
+                                    }
+                                }
+                                PillBtn {
+                                    label: "Smoother";
+                                    active: root.quality-preset == 1;
+                                    clicked => {
+                                        root.quality-preset = 1;
+                                        root.set-quality(1);
+                                    }
+                                }
+                                PillBtn {
+                                    label: "Sharper";
+                                    active: root.quality-preset == 2;
+                                    clicked => {
+                                        root.quality-preset = 2;
+                                        root.set-quality(2);
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.preparing ? "Preparing for EvaPulse…" : "✓ Ready for EvaPulse";
+                                color: root.preparing ? Palette.muted : Palette.mint;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    SubtleBtn {
+                        label: "← Back";
+                        clicked => { root.send-back(); }
+                    }
+                    MintCta {
+                        label: root.preparing ? "Preparing for EvaPulse…" : "Continue →";
+                        enabled: !root.preparing;
+                        btn-height: 44px;
+                        font-px: 14px;
+                        clicked => { root.prepare-continue(); }
+                    }
+                }
+            }
+
+            if root.send-step == 3: VerticalLayout {
+                spacing: 14px;
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 10px;
+                                background: Palette.shell;
+                                clip: true;
+                                if root.has-send-thumb: Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: root.send-thumb;
+                                    image-fit: cover;
+                                }
+                            }
+                            Text {
+                                text: root.send-title;
+                                color: Palette.text;
+                                font-size: 15px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            if root.screen-pill != "": DestPill {
+                                label: root.screen-pill;
+                                tone: Palette.sky;
+                                tint: Palette.sky-tint;
+                            }
+                            DestPill {
+                                label: root.speaker-pill;
+                                tone: Palette.peach;
+                                tint: Palette.peach-tint;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    MethodCard {
+                        horizontal-stretch: 1;
+                        title: "Wi-Fi";
+                        copy: "Fastest way to send videos and music";
+                        icon-commands: "M5 12.5 A9.5 9.5 0 0 1 19 12.5 M8 15.5 A5.5 5.5 0 0 1 16 15.5 M12 19 m -1.2 0 a 1.2 1.2 0 1 0 2.4 0 a 1.2 1.2 0 1 0 -2.4 0";
+                        icon-stroke: Palette.sky;
+                        selected: root.send-transport == "wifi";
+                        recommended: true;
+                        clicked => {
+                            root.send-transport = "wifi";
+                            root.set-send-transport("wifi");
+                        }
+                    }
+                    MethodCard {
+                        horizontal-stretch: 1;
+                        title: "Bluetooth";
+                        copy: "Direct transfer without Wi-Fi";
+                        icon-commands: "M7 7.5 L17 16.5 L12 21 V3 L17 7.5 L7 16.5";
+                        icon-stroke: Palette.lav;
+                        selected: root.send-transport == "ble";
+                        clicked => {
+                            root.send-transport = "ble";
+                            root.set-send-transport("ble");
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        MintCta {
+                            label: root.send-transport == "wifi" ? "Send via Wi-Fi" : "Send via Bluetooth";
+                            enabled: !root.transfer-busy;
+                            btn-height: 48px;
+                            font-px: 14px;
+                            clicked => { root.start-send(); }
+                        }
+                        Text {
+                            text: root.progress-label;
+                            color: Palette.text;
+                            font-size: 13px;
+                            font-weight: 650;
+                        }
+                        Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Palette.shell;
+                            clip: true;
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                height: 100%;
+                                width: parent.width * ((root.transfer-sent ? 100 : root.transfer-percent) / 100);
+                                background: Palette.mint;
+                                border-radius: 4px;
+                            }
+                        }
+                        Text {
+                            text: root.transfer-sent ? "You can head Home to see it playing." : "Starts playing automatically when done.";
+                            color: Palette.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.transfer-sent: MintCta {
+                            label: "Go Home";
+                            btn-height: 40px;
+                            clicked => { root.go-home(); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    SubtleBtn {
+                        label: "← Back";
+                        clicked => { root.send-back(); }
+                    }
+                }
+            }
+
+            ErrorNote { message: root.error-text; }
+        }
+    }
+}
