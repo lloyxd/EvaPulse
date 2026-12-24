@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvaPulse — Journey &amp; Dashboard</title>
+  <style>
+    :root {
+      --card: #161a23;
+      --foreground: #e6e9ef;
+      --muted: #1d2230;
+      --muted-foreground: #9aa3b2;
+      --secondary: #232938;
+      --border: #2b3245;
+      --primary: #4c8bf5;
+      --primary-foreground: #fff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --info: #38bdf8;
+      --destructive: #ef4444;
+      --radius: 12px;
+      --font-sans: system-ui, sans-serif;
+      --font-mono: ui-monospace, monospace;
+      --screen: #38bdf8;
+      --speaker: #f59e0b;
+    }
+
+    html, body, .board {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    .board {
+      width: 100%;
+      max-width: 728px;
+      color: var(--foreground, #e6e9ef);
+      font-family: var(--font-sans, system-ui, sans-serif);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+
+    .card {
+      background: var(--card, #161a23);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+    }
+
+    .kicker {
+      margin: 0 0 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted-foreground, #9aa3b2);
+    }
+
+    h1, h2, h3, p { margin: 0; }
+
+    h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .sub {
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .head-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    /* Journey */
+    .journey {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      position: relative;
+    }
+
+    .step {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      min-width: 0;
+      position: relative;
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .step svg { display: block; margin-bottom: 8px; }
+
+    .step strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .step span {
+      display: block;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .step-arrow {
+      display: none;
+    }
+
+    /* Browser chrome */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .dots { display: flex; gap: 5px; }
+    .dots i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: block;
+    }
+    .dots i:nth-child(1) { background: #ef4444; }
+    .dots i:nth-child(2) { background: #f59e0b; }
+    .dots i:nth-child(3) { background: #22c55e; }
+
+    .url {
+      flex: 1;
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 12px;
+      color: var(--muted-foreground, #9aa3b2);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .url b { color: var(--foreground, #e6e9ef); font-weight: 600; }
+
+    .device-bar {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 8px;
+      align-items: stretch;
+      margin-bottom: 12px;
+    }
+
+    .chip, .pill, .cta, .ghost, .mute, .mode, .drop, .sync-pill {
+      border: 1px solid var(--border, #2b3245);
+      border-radius: var(--radius, 12px);
+    }
+
+    .chip, .pill {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .chip .label, .pill .label, .storage .label {
+      display: block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted-foreground, #9aa3b2);
+      margin-bottom: 4px;
+    }
+
+    .chip strong, .pill strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 650;
+      line-height: 1.35;
+    }
+
+    .pill {
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      font: inherit;
+      width: 100%;
+    }
+
+    .pill .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success, #22c55e);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .pill.ble .dot { background: var(--info, #38bdf8); }
+
+    .storage {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      min-width: 0;
+    }
+
+    .bar {
+      height: 6px;
+      background: var(--secondary, #232938);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0 4px;
+    }
+
+    .bar > i {
+      display: block;
+      height: 100%;
+      width: 60.3%;
+      background: var(--primary, #4c8bf5);
+    }
+
+    .storage small {
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 10px;
+    }
+
+    .cta {
+      background: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+      padding: 16px;
+      font: inherit;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* Hero split deck */
+    .hero {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .slot {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      min-width: 0;
+    }
+
+    .slot.screen { border-color: color-mix(in srgb, var(--screen) 45%, var(--border, #2b3245)); }
+    .slot.speaker { border-color: color-mix(in srgb, var(--speaker) 45%, var(--border, #2b3245)); }
+
+    .slot-tag {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .slot-tag h3 {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .slot.screen h3 { color: var(--screen); }
+    .slot.speaker h3 { color: var(--speaker); }
+
+    .badge {
+      background: var(--secondary, #232938);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .tft-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+
+    .media-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .ghost, .mute {
+      flex: 1;
+      background: var(--secondary, #232938);
+      color: var(--foreground, #e6e9ef);
+      padding: 16px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .sync-col {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sync-pill {
+      background: var(--secondary, #232938);
+      color: var(--foreground, #e6e9ef);
+      padding: 16px;
+      width: 118px;
+      cursor: pointer;
+      font: inherit;
+      text-align: center;
+    }
+
+    .sync-pill strong {
+      display: block;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .sync-pill small {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 10px;
+      line-height: 1.3;
+    }
+
+    .sync-pill.independent {
+      border-color: var(--warning, #f59e0b);
+    }
+
+    .wave {
+      background: var(--card, #161a23);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      margin-bottom: 10px;
+    }
+
+    .vol-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .vol-row input[type="range"] {
+      flex: 1;
+      min-width: 0;
+      accent-color: var(--speaker);
+    }
+
+    .vol-val {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 12px;
+      width: 34px;
+      flex-shrink: 0;
+      text-align: right;
+    }
+
+    .mute { flex: 0 0 auto; width: auto; padding: 8px 12px; }
+
+    /* Page 2 */
+    .modes {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    .mode {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .mode.active {
+      border-color: var(--primary, #4c8bf5);
+      box-shadow: inset 0 0 0 1px var(--primary, #4c8bf5);
+      background: color-mix(in srgb, var(--primary, #4c8bf5) 12%, var(--muted, #1d2230));
+    }
+
+    .mode svg { display: block; margin-bottom: 8px; }
+
+    .mode strong {
+      display: block;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .mode span {
+      display: block;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .drops {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .drops.single { grid-template-columns: 1fr; }
+
+    .drop {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      min-height: 132px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .drop.screen { border-style: dashed; border-color: color-mix(in srgb, var(--screen) 55%, var(--border, #2b3245)); }
+    .drop.speaker { border-style: dashed; border-color: color-mix(in srgb, var(--speaker) 55%, var(--border, #2b3245)); }
+    .drop.idle {
+      opacity: 0.55;
+      border-style: solid;
+    }
+
+    .dest {
+      display: inline-flex;
+      align-self: flex-start;
+      background: var(--secondary, #232938);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+
+    .dest.screen { color: var(--screen); }
+    .dest.speaker { color: var(--speaker); }
+
+    .drop p { font-size: 12px; }
+    .formats {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #9aa3b2);
+    }
+
+    .next-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 12px;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 640px) {
+      .journey { grid-template-columns: 1fr 1fr; }
+      .device-bar { grid-template-columns: 1fr 1fr; }
+      .cta { grid-column: auto; }
+      .hero { grid-template-columns: 1fr; }
+      .sync-col { order: 0; }
+      .sync-pill { width: 100%; }
+      .modes { grid-template-columns: 1fr 1fr; }
+      .drops { grid-template-columns: 1fr; }
+      .device-bar .cta { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 400px) {
+      .journey, .modes, .device-bar { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <div class="stack">
+
+      <section class="card">
+        <div class="head-row">
+          <div>
+            <p class="kicker">Complete user journey</p>
+            <h1>From phone to EvaPulse in five steps</h1>
+          </div>
+          <p class="sub">Companion web UI · 728 px board</p>
+        </div>
+        <div class="journey">
+          <article class="step">
+            <div class="step-num">1</div>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <rect x="3" y="8" width="22" height="14" rx="3" fill="none" stroke="#4c8bf5" stroke-width="1.8"/>
+              <path d="M8 15c2.2-2.4 9.8-2.4 12 0" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="14" cy="18.2" r="1.3" fill="#38bdf8"/>
+            </svg>
+            <strong>Connect</strong>
+            <span>Wi-Fi / BLE to evapulse.local</span>
+          </article>
+          <article class="step">
+            <div class="step-num">2</div>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <rect x="3" y="5" width="10" height="8" rx="2" fill="#4c8bf5"/>
+              <rect x="15" y="5" width="10" height="8" rx="2" fill="#38bdf8"/>
+              <rect x="3" y="15" width="10" height="8" rx="2" fill="#f59e0b"/>
+              <rect x="15" y="15" width="10" height="8" rx="2" fill="#22c55e"/>
+            </svg>
+            <strong>Pick Mode</strong>
+            <span>A+V / Video / Sound / Mix</span>
+          </article>
+          <article class="step">
+            <div class="step-num">3</div>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <rect x="5" y="5" width="18" height="18" rx="2" fill="none" stroke="#4c8bf5" stroke-width="1.8"/>
+              <path d="M5 11h18M11 5v18" stroke="#9aa3b2" stroke-width="1.2"/>
+              <rect x="11" y="11" width="8" height="8" fill="#38bdf8" opacity="0.85"/>
+            </svg>
+            <strong>Frame &amp; Trim</strong>
+            <span>Crop vs Fit Whole</span>
+          </article>
+          <article class="step">
+            <div class="step-num">4</div>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <rect x="6" y="4" width="16" height="20" rx="2" fill="none" stroke="#4c8bf5" stroke-width="1.8"/>
+              <path d="M10 10h8M10 14h8M10 18h5" stroke="#22c55e" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <strong>Auto-Compress</strong>
+            <span>Fits the ESP32 budget</span>
+          </article>
+          <article class="step">
+            <div class="step-num">5</div>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M6 18l8-12 8 12" fill="none" stroke="#4c8bf5" stroke-width="1.8" stroke-linejoin="round"/>
+              <circle cx="14" cy="20.5" r="2.2" fill="#22c55e"/>
+            </svg>
+            <strong>Transfer &amp; Play</strong>
+            <span>Live on screen + speaker</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="card">
+        <p class="kicker">Page 1 · Device dashboard</p>
+        <div class="head-row">
+          <h2>Home — what is playing where</h2>
+          <p class="sub">Screen and speaker stay labeled at all times</p>
+        </div>
+
+        <div class="browser-bar">
+          <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="url">http://<b>evapulse.local</b> / dashboard</div>
+        </div>
+
+        <div class="device-bar">
+          <div class="chip">
+            <span class="label">Device</span>
+            <strong>EvaPulse · ESP32 DevKit V1 · 128×128</strong>
+          </div>
+          <button class="pill" id="connPill" type="button" aria-pressed="true">
+            <span class="label">Connection</span>
+            <strong><i class="dot"></i><span id="connText">Wi-Fi Connected</span></strong>
+          </button>
+          <div class="storage">
+            <span class="label">Storage · LittleFS</span>
+            <strong>540 / 896 KB</strong>
+            <div class="bar" aria-hidden="true"><i></i></div>
+            <small>ESP32-S3 target: 11.75 MB</small>
+          </div>
+          <button class="cta" type="button">+ Send New Media</button>
+        </div>
+
+        <div class="hero">
+          <article class="slot screen">
+            <div class="slot-tag">
+              <h3>Screen (Display)</h3>
+              <div class="badge" id="screenBadge">VIDEO · 12 fps</div>
+            </div>
+            <div class="tft-wrap">
+              <svg id="tftArt" width="168" height="168" viewBox="0 0 168 168" role="img" aria-label="128 by 128 TFT preview">
+                <defs>
+                  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#2a1458"/>
+                    <stop offset="42%" stop-color="#c2410c"/>
+                    <stop offset="72%" stop-color="#fb923c"/>
+                    <stop offset="100%" stop-color="#fde68a"/>
+                  </linearGradient>
+                  <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#7c2d12"/>
+                    <stop offset="100%" stop-color="#1e1b4b"/>
+                  </linearGradient>
+                  <clipPath id="tftClip"><rect x="20" y="20" width="128" height="128" rx="4"/></clipPath>
+                </defs>
+                <rect x="4" y="4" width="160" height="160" rx="16" fill="#0b0d12" stroke="#3f475c" stroke-width="3"/>
+                <rect x="14" y="14" width="140" height="140" rx="8" fill="#11141c"/>
+                <g clip-path="url(#tftClip)" id="sceneSynced">
+                  <rect x="20" y="20" width="128" height="128" fill="url(#sky)"/>
+                  <circle cx="92" cy="78" r="18" fill="#fde68a"/>
+                  <circle cx="92" cy="78" r="11" fill="#fff7ed"/>
+                  <path d="M20 96 L48 78 L70 92 L98 70 L128 90 L148 80 L148 148 L20 148 Z" fill="#1f1140"/>
+                  <path d="M20 112 L44 100 L68 114 L96 96 L124 112 L148 104 L148 148 L20 148 Z" fill="#140b2b"/>
+                  <rect x="20" y="118" width="128" height="30" fill="url(#sea)"/>
+                  <path d="M78 118 q14 -10 28 0" fill="none" stroke="#fdba74" stroke-width="1.4" opacity="0.7"/>
+                  <ellipse cx="54" cy="108" rx="5" ry="12" fill="#0b0618"/>
+                  <circle cx="54" cy="94" r="4.2" fill="#0b0618"/>
+                </g>
+                <g clip-path="url(#tftClip)" id="sceneBeach" class="hidden">
+                  <rect x="20" y="20" width="128" height="128" fill="#38bdf8"/>
+                  <rect x="20" y="20" width="128" height="46" fill="#7dd3fc"/>
+                  <circle cx="122" cy="42" r="12" fill="#fde68a"/>
+                  <path d="M20 78 Q52 70 84 80 T148 76 L148 108 L20 108 Z" fill="#0ea5e9"/>
+                  <path d="M20 104 Q60 96 100 108 T148 102 L148 148 L20 148 Z" fill="#fbbf24"/>
+                  <path d="M20 124 Q70 116 110 128 T148 122 L148 148 L20 148 Z" fill="#f59e0b"/>
+                  <path d="M46 108 v-28" stroke="#166534" stroke-width="3"/>
+                  <path d="M46 82 q-16 -4 -18 8 q12 -2 18 -8 q8 8 18 6 q-4 -10 -18 -6" fill="#22c55e"/>
+                </g>
+                <rect x="20" y="20" width="128" height="128" rx="4" fill="none" stroke="#000" stroke-opacity="0.35"/>
+              </svg>
+            </div>
+            <div class="media-title" id="screenTitle">Cruel Angel's Thesis.evav</div>
+            <p class="sub" id="screenMeta">On the 128×128 TFT · looping visual</p>
+            <div class="actions">
+              <button class="ghost" type="button">Change Visual</button>
+              <button class="ghost" id="pauseBtn" type="button">Pause</button>
+            </div>
+          </article>
+
+          <div class="sync-col">
+            <button class="sync-pill" id="syncPill" type="button" aria-pressed="true">
+              <strong id="syncTitle">🔗 SYNCED</strong>
+              <small id="syncSub">Video + Audio together</small>
+            </button>
+          </div>
+
+          <article class="slot speaker">
+            <div class="slot-tag">
+              <h3>Speaker (Audio)</h3>
+              <div class="badge" id="audioBadge">SYNCED AUDIO · 32 kbps Mono</div>
+            </div>
+            <div class="wave">
+              <svg width="100%" height="56" viewBox="0 0 240 56" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 28 H12 L18 10 L24 46 L30 18 L36 38 L42 22 L48 34 L54 14 L60 42 L66 20 L72 36 L78 12 L84 44 L90 24 L96 32 L102 16 L108 40 L114 22 L120 34 L126 8 L132 48 L138 20 L144 36 L150 14 L156 42 L162 26 L168 30 L174 18 L180 38 L186 12 L192 44 L198 22 L204 34 L210 16 L216 40 L222 24 L228 32 L240 28"
+                  fill="none" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="media-title" id="audioTitle">Cruel Angel's Thesis</div>
+            <p class="sub" id="audioMeta">MAX98357A speaker · live output</p>
+            <div class="vol-row">
+              <span class="sub">Vol</span>
+              <input id="vol" type="range" min="0" max="100" value="15" aria-label="Volume" />
+              <span class="vol-val" id="volVal">15%</span>
+              <button class="mute" id="muteBtn" type="button">Mute</button>
+            </div>
+            <p class="sub" style="margin-top:8px;">Smooth Q24 gain · default 15%</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="card">
+        <p class="kicker">Page 2 · Step 1</p>
+        <div class="head-row">
+          <h2>Choose what to send, then upload</h2>
+          <p class="sub">Mode cards retarget the dropzones</p>
+        </div>
+
+        <div class="modes" role="tablist" aria-label="Send mode">
+          <button class="mode active" type="button" data-mode="av">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+              <rect x="2" y="5" width="13" height="16" rx="2" fill="#38bdf8"/>
+              <path d="M17 9v8l6-4z" fill="#f59e0b"/>
+            </svg>
+            <strong>Video + Sound</strong>
+            <span>Synced .mp4 → Screen + Speaker</span>
+          </button>
+          <button class="mode" type="button" data-mode="video">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+              <rect x="3" y="5" width="20" height="16" rx="2" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+              <path d="M11 9v8l7-4z" fill="#38bdf8"/>
+            </svg>
+            <strong>Video Only</strong>
+            <span>No sound · higher FPS · speaker unchanged</span>
+          </button>
+          <button class="mode" type="button" data-mode="sound">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+              <path d="M5 10h4l5-4v14l-5-4H5z" fill="#f59e0b"/>
+              <path d="M17 10c1.6 1.4 1.6 4.6 0 6M20 8c2.6 2.2 2.6 7.8 0 10" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <strong>Sound Only</strong>
+            <span>Music / SFX → speaker · screen unchanged</span>
+          </button>
+          <button class="mode" type="button" data-mode="mix">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+              <rect x="2" y="4" width="10" height="10" rx="2" fill="#38bdf8"/>
+              <rect x="14" y="12" width="10" height="10" rx="2" fill="#f59e0b"/>
+              <path d="M12 9h4M9 14v4" stroke="#9aa3b2" stroke-width="1.5"/>
+            </svg>
+            <strong>Mix / Image + Sound</strong>
+            <span>Separate visual + optional audio</span>
+          </button>
+        </div>
+
+        <div class="drops" id="drops">
+          <div class="drop screen" id="dropScreen">
+            <div class="dest screen" id="screenDest">📺 GOES TO SCREEN</div>
+            <p id="screenDropCopy">Drop a video or image for the 128×128 display.</p>
+            <p class="formats" id="screenFormats">.mp4 .mov .gif .jpg .png</p>
+            <p class="sub">Drag and drop, or click to browse</p>
+          </div>
+          <div class="drop speaker" id="dropSpeaker">
+            <div class="dest speaker" id="speakerDest">🔊 GOES TO SPEAKER</div>
+            <p id="speakerDropCopy">Audio is extracted from the same file and sent with the video.</p>
+            <p class="formats" id="speakerFormats">.mp4 .mov .mp3 .m4a .wav</p>
+            <p class="sub">Speaker stays paired while this mode is Synced</p>
+          </div>
+        </div>
+
+        <div class="next-row">
+          <button class="cta" type="button">Next: Frame &amp; Trim →</button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var connPill = document.getElementById("connPill");
+      var connText = document.getElementById("connText");
+      var wifi = true;
+      connPill.addEventListener("click", function () {
+        wifi = !wifi;
+        connPill.classList.toggle("ble", !wifi);
+        connPill.setAttribute("aria-pressed", wifi ? "true" : "false");
+        connText.textContent = wifi ? "Wi-Fi Connected" : "BLE Ready";
+      });
+
+      var synced = true;
+      var paused = false;
+      var syncPill = document.getElementById("syncPill");
+      var pauseBtn = document.getElementById("pauseBtn");
+
+      function renderDeck() {
+        document.getElementById("sceneSynced").classList.toggle("hidden", !synced);
+        document.getElementById("sceneBeach").classList.toggle("hidden", synced);
+        document.getElementById("syncTitle").textContent = synced ? "🔗 SYNCED" : "⚡ INDEPENDENT";
+        document.getElementById("syncSub").textContent = synced
+          ? "Video + Audio together"
+          : "Separate Screen + Speaker";
+        syncPill.classList.toggle("independent", !synced);
+        syncPill.setAttribute("aria-pressed", synced ? "true" : "false");
+
+        if (synced) {
+          document.getElementById("screenBadge").textContent = paused ? "PAUSED · 12 fps" : "VIDEO · 12 fps";
+          document.getElementById("screenTitle").textContent = "Cruel Angel's Thesis.evav";
+          document.getElementById("screenMeta").textContent = "On the 128×128 TFT · looping visual";
+          document.getElementById("audioBadge").textContent = "SYNCED AUDIO · 32 kbps Mono";
+          document.getElementById("audioTitle").textContent = "Cruel Angel's Thesis";
+          document.getElementById("audioMeta").textContent = "MAX98357A speaker · live output";
+        } else {
+          document.getElementById("screenBadge").textContent = "IMAGE · still";
+          document.getElementById("screenTitle").textContent = "Beach_Photo.jpg";
+          document.getElementById("screenMeta").textContent = "On the 128×128 TFT · independent visual";
+          document.getElementById("audioBadge").textContent = "SEPARATE MP3";
+          document.getElementById("audioTitle").textContent = "Lofi_Track.mp3";
+          document.getElementById("audioMeta").textContent = "Speaker only · screen unchanged";
+        }
+        pauseBtn.textContent = paused ? "Resume" : "Pause";
+      }
+
+      syncPill.addEventListener("click", function () {
+        synced = !synced;
+        paused = false;
+        renderDeck();
+      });
+
+      pauseBtn.addEventListener("click", function () {
+        paused = !paused;
+        renderDeck();
+      });
+
+      var vol = document.getElementById("vol");
+      var volVal = document.getElementById("volVal");
+      var muteBtn = document.getElementById("muteBtn");
+      var muted = false;
+      var lastVol = 15;
+
+      function renderVol() {
+        var v = muted ? 0 : Number(vol.value);
+        volVal.textContent = v + "%";
+        muteBtn.textContent = muted ? "Unmute" : "Mute";
+      }
+
+      vol.addEventListener("input", function () {
+        muted = false;
+        lastVol = Number(vol.value);
+        renderVol();
+      });
+
+      muteBtn.addEventListener("click", function () {
+        muted = !muted;
+        if (muted) lastVol = Number(vol.value) || lastVol;
+        vol.value = muted ? 0 : lastVol;
+        renderVol();
+      });
+
+      var modes = {
+        av: {
+          single: false,
+          screenIdle: false,
+          speakerIdle: false,
+          screenDest: "📺 GOES TO SCREEN",
+          speakerDest: "🔊 GOES TO SPEAKER",
+          screenCopy: "Drop one synced video. Picture goes to the display.",
+          speakerCopy: "Sound from the same file goes to the speaker.",
+          screenFormats: ".mp4 .mov .gif",
+          speakerFormats: ".mp4 .mov  · extracted audio"
+        },
+        video: {
+          single: true,
+          screenIdle: false,
+          speakerIdle: true,
+          screenDest: "📺 GOES TO SCREEN",
+          speakerDest: "🔊 SPEAKER UNCHANGED",
+          screenCopy: "Drop a silent video. Higher FPS and quality, no audio track.",
+          speakerCopy: "This mode leaves whatever is already playing on the speaker.",
+          screenFormats: ".mp4 .mov .gif",
+          speakerFormats: "No upload · speaker stays as-is"
+        },
+        sound: {
+          single: true,
+          screenIdle: true,
+          speakerIdle: false,
+          screenDest: "📺 SCREEN UNCHANGED",
+          speakerDest: "🔊 GOES TO SPEAKER",
+          screenCopy: "This mode leaves the current visual on the display.",
+          speakerCopy: "Drop music or a sound effect for the speaker only.",
+          screenFormats: "No upload · screen stays as-is",
+          speakerFormats: ".mp3 .m4a .wav"
+        },
+        mix: {
+          single: false,
+          screenIdle: false,
+          speakerIdle: false,
+          screenDest: "📺 GOES TO SCREEN",
+          speakerDest: "🔊 GOES TO SPEAKER",
+          screenCopy: "Drop an image or video for the display.",
+          speakerCopy: "Optional separate audio for the speaker.",
+          screenFormats: ".mp4 .mov .gif .jpg .png",
+          speakerFormats: ".mp3 .m4a .wav  · optional"
+        }
+      };
+
+      function applyMode(key) {
+        var m = modes[key];
+        document.querySelectorAll(".mode").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-mode") === key);
+        });
+        document.getElementById("dropScreen").classList.toggle("idle", m.screenIdle);
+        document.getElementById("dropSpeaker").classList.toggle("idle", m.speakerIdle);
+        document.getElementById("screenDest").textContent = m.screenDest;
+        document.getElementById("speakerDest").textContent = m.speakerDest;
+        document.getElementById("screenDropCopy").textContent = m.screenCopy;
+        document.getElementById("speakerDropCopy").textContent = m.speakerCopy;
+        document.getElementById("screenFormats").textContent = m.screenFormats;
+        document.getElementById("speakerFormats").textContent = m.speakerFormats;
+      }
+
+      document.querySelectorAll(".mode").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          applyMode(btn.getAttribute("data-mode"));
+        });
+      });
+
+      renderDeck();
+      renderVol();
+      applyMode("av");
+    })();
+  </script>
+</body>
+</html>
