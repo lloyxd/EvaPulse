@@ -12,7 +12,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `docs/design-plan` | Product roadmap, feature specs, UI/UX concepts, and system design docs |
 | `feat/video-display` | 1.44" `128×128` SPI TFT (`ST7735S`) video player, MJPEG converter, and display diagnostics |
 | `feat/audio-playback` | `MAX98357A` I2S audio amplifier and MP3 playback |
-| `feat/av-integration` | *(Planned)* Combined audio + video firmware with modular board config |
+| `feat/av-integration` | Dual-core synchronized `ST7735S` MJPEG video + `MAX98357A` I2S MP3 audio player (`AVPlayer/`) with modular board config |
 | `feat/controls-input` | *(Planned)* Physical buttons and small touchpad gestures |
 | `feat/buddy-ui` | *(Planned)* Interactive buddy faces, moods, visualizer, clock, and focus modes |
 | `feat/power-management` | *(Planned)* LiPo + 24/7 USB-C load sharing, battery sensing, brightness dimming |
