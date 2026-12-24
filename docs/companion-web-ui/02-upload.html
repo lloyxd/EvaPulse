@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvaPulse — Send Media</title>
+  <style>
+    :root {
+      --background: transparent;
+      --foreground: #FFFFFF;
+      --muted: #8B8E9B;
+      --muted-foreground: #8B8E9B;
+      --card: #21222D;
+      --secondary: #171821;
+      --border: #262835;
+      --primary: #A9DFD8;
+      --primary-foreground: #171821;
+      --accent: #FEB95A;
+      --warning: #FEB95A;
+      --success: #A9DFD8;
+      --info: #20AEF3;
+      --lavender: #F2C8ED;
+      --radius: 14px;
+      --font-sans: "Segoe UI", system-ui, sans-serif;
+    }
+
+    html, body, .outer {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    .outer {
+      width: 100%;
+      max-width: 728px;
+      color: var(--foreground);
+      font-family: var(--font-sans);
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      width: 100%;
+      background: #171821;
+      border: 1px solid #262835;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .rail {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      padding: 22px 0 18px;
+      background: #171821;
+      border-right: 1px solid #262835;
+    }
+
+    .rail-btn {
+      position: relative;
+      width: 52px;
+      height: 42px;
+      border: 0;
+      background: transparent;
+      color: #8B8E9B;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .rail-btn svg {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .rail-btn.active {
+      color: #A9DFD8;
+    }
+
+    .rail-btn.active::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: 9px;
+      bottom: 9px;
+      width: 2px;
+      background: #A9DFD8;
+      border-radius: 2px 0 0 2px;
+    }
+
+    .main {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 20px 22px 20px;
+      min-width: 0;
+    }
+
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .top h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .steps {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #8B8E9B;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .steps .now {
+      color: #A9DFD8;
+      font-weight: 650;
+    }
+
+    .steps .dot {
+      opacity: 0.55;
+    }
+
+    .modes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .mode {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      text-align: left;
+      background: #21222D;
+      border: 1px solid transparent;
+      border-radius: 14px;
+      padding: 20px;
+      color: inherit;
+      cursor: pointer;
+      min-height: 96px;
+    }
+
+    .mode:hover {
+      border-color: #2E3140;
+    }
+
+    .mode.selected {
+      border-color: #A9DFD8;
+      box-shadow: inset 0 0 0 1px rgba(169, 223, 216, 0.18);
+    }
+
+    .mode-icon {
+      flex: 0 0 36px;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: #171821;
+      display: grid;
+      place-items: center;
+    }
+
+    .mode-icon svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .mode[data-mode="av"] .mode-icon svg { stroke: #A9DFD8; }
+    .mode[data-mode="video"] .mode-icon svg { stroke: #20AEF3; }
+    .mode[data-mode="sound"] .mode-icon svg { stroke: #FEB95A; }
+    .mode[data-mode="mix"] .mode-icon svg { stroke: #F2C8ED; }
+
+    .mode strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 650;
+      margin-bottom: 4px;
+    }
+
+    .mode span {
+      display: block;
+      color: #8B8E9B;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .uploads {
+      display: grid;
+      gap: 12px;
+    }
+
+    .uploads.pair {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .drop {
+      background: #21222D;
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .drop-label {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .drop-label.screen { color: #20AEF3; }
+    .drop-label.speaker { color: #FEB95A; }
+    .drop-label.both { color: #A9DFD8; }
+
+    .drop-well {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 132px;
+      background: #171821;
+      border: 1px dashed #2E3140;
+      border-radius: 10px;
+      padding: 22px 16px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .drop-well:hover {
+      border-color: #A9DFD8;
+    }
+
+    .drop-well svg {
+      width: 22px;
+      height: 22px;
+      stroke: #8B8E9B;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .drop-well p {
+      margin: 0;
+      color: #8B8E9B;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .drop-well em {
+      font-style: normal;
+      color: #A9DFD8;
+      font-weight: 650;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .continue {
+      border: 0;
+      background: #A9DFD8;
+      color: #171821;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 11px 18px;
+      cursor: pointer;
+    }
+
+    .continue:hover {
+      filter: brightness(1.04);
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="outer">
+    <div class="app">
+      <nav class="rail" aria-label="Main">
+        <button class="rail-btn" type="button" title="Home" aria-label="Home">
+          <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>
+        </button>
+        <button class="rail-btn active" type="button" title="Send" aria-label="Send" aria-current="page">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="rail-btn" type="button" title="Library" aria-label="Library">
+          <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg>
+        </button>
+      </nav>
+
+      <div class="main">
+        <header class="top">
+          <h1>Send Media</h1>
+          <div class="steps" aria-label="Send steps">
+            <span class="now">1. Choose</span>
+            <span class="dot">·</span>
+            <span>2. Frame</span>
+            <span class="dot">·</span>
+            <span>3. Send</span>
+          </div>
+        </header>
+
+        <div class="modes" role="radiogroup" aria-label="What to send">
+          <button class="mode selected" type="button" data-mode="av" role="radio" aria-checked="true">
+            <span class="mode-icon">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="10" rx="1.5"/><path d="M17 9.5v5M19.5 8v8"/></svg>
+            </span>
+            <span>
+              <strong>Video + Sound</strong>
+              <span>Plays video on screen and its sound on speaker</span>
+            </span>
+          </button>
+          <button class="mode" type="button" data-mode="video" role="radio" aria-checked="false">
+            <span class="mode-icon">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+            </span>
+            <span>
+              <strong>Video Only</strong>
+              <span>Plays on screen with no sound</span>
+            </span>
+          </button>
+          <button class="mode" type="button" data-mode="sound" role="radio" aria-checked="false">
+            <span class="mode-icon">
+              <svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5"/></svg>
+            </span>
+            <span>
+              <strong>Sound Only</strong>
+              <span>Plays music on speaker, keeps screen as is</span>
+            </span>
+          </button>
+          <button class="mode" type="button" data-mode="mix" role="radio" aria-checked="false">
+            <span class="mode-icon">
+              <svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="10" rx="1.5"/><path d="M16 9v6M19 8v8"/></svg>
+            </span>
+            <span>
+              <strong>Image or Mix</strong>
+              <span>Pick screen visual and speaker sound separately</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="uploads" id="uploads"></div>
+
+        <div class="actions">
+          <button class="continue" type="button">Continue →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const uploads = document.getElementById("uploads");
+    const modes = document.querySelectorAll(".mode");
+
+    const uploadIcon = `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 16V6"/>
+        <path d="m8 9 4-4 4 4"/>
+        <path d="M5 18h14"/>
+      </svg>
+    `;
+
+    const views = {
+      av: `
+        <div class="drop">
+          <p class="drop-label both">Screen + Speaker</p>
+          <label class="drop-well">
+            ${uploadIcon}
+            <p>Drop a video file here, or <em>browse</em></p>
+            <input type="file" accept="video/*" />
+          </label>
+        </div>
+      `,
+      video: `
+        <div class="drop">
+          <p class="drop-label screen">Screen Only</p>
+          <label class="drop-well">
+            ${uploadIcon}
+            <p>Drop a video or GIF here — sound will be removed</p>
+            <input type="file" accept="video/*,image/gif" />
+          </label>
+        </div>
+      `,
+      sound: `
+        <div class="drop">
+          <p class="drop-label speaker">Speaker Only</p>
+          <label class="drop-well">
+            ${uploadIcon}
+            <p>Drop a song or audio file here</p>
+            <input type="file" accept="audio/*" />
+          </label>
+        </div>
+      `,
+      mix: `
+        <div class="drop">
+          <p class="drop-label screen">For Screen</p>
+          <label class="drop-well">
+            ${uploadIcon}
+            <p>Image or Video</p>
+            <input type="file" accept="image/*,video/*" />
+          </label>
+        </div>
+        <div class="drop">
+          <p class="drop-label speaker">For Speaker (Optional)</p>
+          <label class="drop-well">
+            ${uploadIcon}
+            <p>Song or Audio</p>
+            <input type="file" accept="audio/*" />
+          </label>
+        </div>
+      `
+    };
+
+    function setMode(mode) {
+      modes.forEach((card) => {
+        const on = card.dataset.mode === mode;
+        card.classList.toggle("selected", on);
+        card.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      uploads.classList.toggle("pair", mode === "mix");
+      uploads.innerHTML = views[mode];
+    }
+
+    modes.forEach((card) => {
+      card.addEventListener("click", () => setMode(card.dataset.mode));
+    });
+
+    setMode("av");
+  </script>
+</body>
+</html>
