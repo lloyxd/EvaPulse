@@ -1,0 +1,13 @@
+[package]
+name = "evapulse-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop mobile-viewport (360x800 dp Galaxy A21s) runner for the EvaPulse Rust mobile app"
+
+[dependencies]
+evapulse-core.workspace = true
+evapulse-ui.workspace = true
+image.workspace = true
+rfd = "0.18"
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }

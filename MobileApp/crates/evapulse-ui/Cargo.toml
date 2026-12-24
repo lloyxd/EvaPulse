@@ -1,0 +1,13 @@
+[package]
+name = "evapulse-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "EvaPulse minimalist charcoal + mint-teal Slint mobile UI tuned for Samsung Galaxy A21s (360x800 dp)"
+
+[dependencies]
+evapulse-core.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
