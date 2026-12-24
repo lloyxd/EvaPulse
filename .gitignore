@@ -34,3 +34,8 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Companion app generated artifacts
+CompanionApp/frontend/node_modules/
+CompanionApp/frontend/dist/
+CompanionApp/data/
