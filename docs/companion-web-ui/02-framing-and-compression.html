@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvaPulse Companion — Frame &amp; Compress</title>
+  <style>
+    :root {
+      --background: transparent;
+      --foreground: #e6e9ef;
+      --muted: #1d2230;
+      --muted-foreground: #9aa3b2;
+      --card: #161a23;
+      --secondary: #232938;
+      --border: #2b3245;
+      --primary: #4c8bf5;
+      --primary-foreground: #fff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --info: #38bdf8;
+      --destructive: #ef4444;
+      --radius: 12px;
+      --font-sans: system-ui, sans-serif;
+      --font-mono: ui-monospace, monospace;
+    }
+
+    html, body, .board {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      color: var(--foreground, #e6e9ef);
+      font-family: var(--font-sans, system-ui, sans-serif);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .board {
+      width: 100%;
+      max-width: 728px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .page {
+      background: var(--card, #161a23);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+    }
+
+    .kicker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .kicker h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .kicker p {
+      margin: 2px 0 0;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .chip {
+      flex-shrink: 0;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 11px;
+      color: var(--info, #38bdf8);
+      background: var(--muted, #1d2230);
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border, #2b3245);
+    }
+
+    .steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      margin-bottom: 12px;
+    }
+
+    .step {
+      border: 1px solid var(--border, #2b3245);
+      background: var(--secondary, #232938);
+      color: var(--muted-foreground, #9aa3b2);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .step.done { color: var(--success, #22c55e); }
+    .step.now {
+      background: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+      border-color: var(--primary, #4c8bf5);
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .grow { flex: 1 1 auto; min-width: 0; }
+
+    .tabs, .seg {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button, .pill {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid var(--border, #2b3245);
+      background: var(--secondary, #232938);
+      color: var(--foreground, #e6e9ef);
+      border-radius: 10px;
+      padding: 7px 10px;
+    }
+
+    button:hover { border-color: var(--primary, #4c8bf5); }
+    button.on, .pill.on {
+      background: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+      border-color: var(--primary, #4c8bf5);
+    }
+
+    .mode.on {
+      background: var(--muted, #1d2230);
+      color: var(--foreground, #e6e9ef);
+    }
+
+    .modes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 12px 0;
+    }
+
+    .mode {
+      text-align: left;
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+    }
+
+    .mode strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .mode span { color: var(--muted-foreground, #9aa3b2); font-size: 12px; }
+    .mode.on {
+      border-color: var(--primary, #4c8bf5);
+      box-shadow: inset 0 0 0 1px var(--primary, #4c8bf5);
+    }
+
+    .previews {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: 8px;
+    }
+
+    .panel {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      min-width: 0;
+    }
+
+    .panel h2, .trim h2, .budget h2, .out h2 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted-foreground, #9aa3b2);
+    }
+
+    .src-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0b1020;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .src-wrap svg.art { width: 100%; height: 100%; display: block; }
+
+    .shade {
+      position: absolute;
+      background: rgba(4, 8, 18, 0.62);
+      pointer-events: none;
+    }
+
+    .focus {
+      position: absolute;
+      border: 2px solid #7dd3fc;
+      box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.35), 0 0 18px rgba(76, 139, 245, 0.45);
+      cursor: grab;
+      background: transparent;
+    }
+
+    .focus:active { cursor: grabbing; }
+
+    .handle {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      background: #fff;
+      border: 2px solid var(--primary, #4c8bf5);
+      border-radius: 2px;
+    }
+
+    .handle.tl { left: -6px; top: -6px; }
+    .handle.tr { right: -6px; top: -6px; }
+    .handle.bl { left: -6px; bottom: -6px; }
+    .handle.br { right: -6px; bottom: -6px; }
+
+    .fit-frame {
+      position: absolute;
+      inset: 8%;
+      border: 2px dashed rgba(56, 189, 248, 0.9);
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    .bezel {
+      margin: 0 auto;
+      background: #0a0c12;
+      border: 3px solid #3a4258;
+      box-shadow: inset 0 0 0 2px #1a1f2c, 0 8px 18px rgba(0,0,0,0.35);
+      padding: 10px 10px 16px;
+      border-radius: 16px;
+      width: min(100%, 188px);
+    }
+
+    .bezel.wide {
+      width: min(100%, 156px);
+      padding-bottom: 18px;
+    }
+
+    .tft {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      background: #000;
+      border-radius: 4px;
+    }
+
+    .bezel.wide .tft { aspect-ratio: 3 / 4; }
+
+    .tft .scene {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .tft .scene svg { display: block; }
+
+    .tft.crop .scene svg {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      width: 177.78%;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    .bezel.wide .tft.crop .scene svg {
+      width: 237%;
+    }
+
+    .tft.fit .scene {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tft.fit .scene svg {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+    }
+
+    .tft.fill-black { background: #000; }
+    .tft.fill-match { background: #b4532a; }
+    .tft.fill-blur { background: #1a1220; }
+    .tft.fill-blur .blur-bg {
+      position: absolute;
+      inset: -12%;
+      filter: blur(10px) saturate(1.2);
+      opacity: 0.95;
+    }
+    .tft.fill-blur .blur-bg svg { width: 100%; height: 100%; }
+
+    .tft-label {
+      margin-top: 8px;
+      text-align: center;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 10px;
+      color: var(--muted-foreground, #9aa3b2);
+    }
+
+    .ctrls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .hint {
+      margin: 8px 0 0;
+      color: var(--muted-foreground, #9aa3b2);
+      font-size: 12px;
+    }
+
+    .trim, .budget, .dest {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+      margin-top: 12px;
+    }
+
+    .wave {
+      position: relative;
+      height: 44px;
+      background: var(--secondary, #232938);
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+
+    .bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 100%;
+      padding: 6px 8px;
+    }
+
+    .bars i {
+      flex: 1;
+      background: color-mix(in srgb, var(--primary, #4c8bf5) 55%, #334);
+      border-radius: 1px;
+      display: block;
+    }
+
+    .sel {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: color-mix(in srgb, var(--primary, #4c8bf5) 28%, transparent);
+      border-left: 3px solid var(--info, #38bdf8);
+      border-right: 3px solid var(--info, #38bdf8);
+    }
+
+    .sel::before, .sel::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 10px;
+      height: 22px;
+      margin-top: -11px;
+      background: var(--info, #38bdf8);
+      border-radius: 3px;
+    }
+    .sel::before { left: -6px; }
+    .sel::after { right: -6px; }
+
+    .wave .dim {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(8, 10, 16, 0.55);
+      pointer-events: none;
+    }
+
+    .times {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground, #9aa3b2);
+    }
+
+    .note {
+      margin: 8px 0 0;
+      color: var(--warning, #f59e0b);
+      font-size: 12px;
+    }
+
+    .mode-tabs { margin: 0 0 12px; }
+
+    .meter {
+      height: 12px;
+      background: var(--secondary, #232938);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+
+    .meter > span {
+      display: block;
+      height: 100%;
+      width: 73.6%;
+      background: linear-gradient(90deg, var(--success, #22c55e), #4ade80);
+      border-radius: 999px;
+    }
+
+    .meter.over > span { background: var(--destructive, #ef4444); width: 100%; }
+
+    .fit-ok {
+      color: var(--success, #22c55e);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .presets { margin: 12px 0; }
+
+    .outs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .out {
+      background: var(--muted, #1d2230);
+      padding: 16px;
+      border-radius: var(--radius, 12px);
+      border: 1px solid var(--border, #2b3245);
+    }
+
+    .out.dim { opacity: 0.48; }
+
+    .out .file {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 12px;
+      color: var(--info, #38bdf8);
+      margin-bottom: 6px;
+    }
+
+    .meta { color: var(--muted-foreground, #9aa3b2); font-size: 12px; margin: 0 0 8px; }
+
+    .slider-row {
+      display: grid;
+      grid-template-columns: 72px 1fr 52px;
+      gap: 8px;
+      align-items: center;
+      margin: 6px 0;
+      font-size: 12px;
+    }
+
+    input[type="range"] { width: 100%; accent-color: var(--primary, #4c8bf5); }
+
+    .toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+
+    .sw {
+      width: 42px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid var(--border, #2b3245);
+      background: var(--secondary, #232938);
+      position: relative;
+      padding: 0;
+    }
+
+    .sw::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+    }
+
+    .sw.on { background: var(--success, #22c55e); border-color: var(--success, #22c55e); }
+    .sw.on::after { left: 20px; }
+
+    .badge {
+      display: inline-block;
+      background: var(--secondary, #232938);
+      color: var(--warning, #f59e0b);
+      border: 1px solid var(--border, #2b3245);
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    details.out summary {
+      cursor: pointer;
+      font-weight: 700;
+      list-style: none;
+    }
+    details.out summary::-webkit-details-marker { display: none; }
+
+    .dest {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .dest .line {
+      font-size: 12px;
+    }
+
+    .cta {
+      background: var(--primary, #4c8bf5);
+      color: var(--primary-foreground, #fff);
+      border-color: var(--primary, #4c8bf5);
+      font-weight: 700;
+      padding: 10px 14px;
+      align-self: flex-end;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 640px) {
+      .modes, .previews, .outs { grid-template-columns: 1fr; }
+      .kicker { flex-direction: column; align-items: flex-start; }
+      .cta { width: 100%; align-self: stretch; }
+      .bezel, .bezel.wide { width: min(100%, 180px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <!-- PAGE 3 -->
+    <section class="page" id="page-frame">
+      <div class="kicker">
+        <div>
+          <h1>Step 2 · Frame &amp; Fit Studio</h1>
+          <p>Works for video and still images. See the exact EvaPulse screen before you compress.</p>
+        </div>
+        <div class="chip">cruel_angels_thesis.mp4</div>
+      </div>
+
+      <div class="steps" aria-label="Wizard progress">
+        <span class="step done">1. Upload ✓</span>
+        <span class="step now">2. Frame &amp; Fit</span>
+        <span class="step">3. Compress</span>
+        <span class="step">4. Send</span>
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+        <div class="tabs" id="mediaTabs">
+          <button class="on" data-media="video" type="button">Video Framing</button>
+          <button data-media="image" type="button">Image Framing</button>
+        </div>
+        <div class="seg" id="dispTabs">
+          <button class="on" data-disp="128" type="button">128×128 ST7735S</button>
+          <button data-disp="240" type="button">240×320 ST7789V</button>
+        </div>
+      </div>
+
+      <div class="modes" id="frameModes">
+        <button class="mode on" data-frame="crop" type="button">
+          <strong>Auto Fill Screen (Crop)</strong>
+          <span>Smart-crop 16:9 so the picture fills every pixel. No black bars.</span>
+        </button>
+        <button class="mode" data-frame="fit" type="button">
+          <strong>Fit Whole Frame (No Crop / Letterbox)</strong>
+          <span>Shrink the whole shot inside the screen. Nothing is cut off.</span>
+        </button>
+      </div>
+
+      <div class="previews">
+        <div class="panel">
+          <h2>Original 16:9 source · 1280×720</h2>
+          <div class="src-wrap" id="srcWrap">
+            <svg class="art" viewBox="0 0 320 180" aria-hidden="true">
+              <defs>
+                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#1b2450"/>
+                  <stop offset="0.45" stop-color="#c44b3a"/>
+                  <stop offset="1" stop-color="#f0a15a"/>
+                </linearGradient>
+                <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#3a2a4a"/>
+                  <stop offset="1" stop-color="#121826"/>
+                </linearGradient>
+              </defs>
+              <rect width="320" height="180" fill="url(#sky)"/>
+              <circle cx="248" cy="46" r="18" fill="#ffe7b0"/>
+              <ellipse cx="70" cy="48" rx="46" ry="12" fill="#f2c2a0" opacity="0.45"/>
+              <ellipse cx="150" cy="36" rx="38" ry="10" fill="#f7d3b4" opacity="0.35"/>
+              <path d="M0 118 L40 96 L78 112 L118 78 L160 108 L210 86 L250 110 L320 92 L320 180 L0 180 Z" fill="#2a1c28"/>
+              <rect x="0" y="132" width="320" height="48" fill="url(#sea)"/>
+              <rect x="46" y="108" width="10" height="28" fill="#1a1420"/>
+              <rect x="62" y="98" width="14" height="38" fill="#221828"/>
+              <rect x="84" y="112" width="8" height="24" fill="#1a1420"/>
+              <rect x="188" y="102" width="12" height="34" fill="#1c1622"/>
+              <rect x="206" y="90" width="16" height="46" fill="#241a28"/>
+              <circle cx="160" cy="118" r="10" fill="#f3d2b0"/>
+              <path d="M148 132 Q160 124 172 132 L176 156 L144 156 Z" fill="#e85d4c"/>
+            </svg>
+            <div class="shade" id="shL"></div>
+            <div class="shade" id="shR"></div>
+            <div class="shade" id="shT"></div>
+            <div class="shade" id="shB"></div>
+            <div class="focus" id="focus">
+              <i class="handle tl"></i><i class="handle tr"></i>
+              <i class="handle bl"></i><i class="handle br"></i>
+            </div>
+            <div class="fit-frame hidden" id="fitFrame"></div>
+          </div>
+          <div class="ctrls" id="cropCtrls">
+            <button class="on" data-pan="center" type="button">Center</button>
+            <button data-pan="left" type="button">Pan</button>
+            <button data-zoom="in" type="button">Zoom</button>
+          </div>
+          <div class="ctrls hidden" id="fitCtrls">
+            <button class="on" data-fill="black" type="button">Pure Black</button>
+            <button data-fill="blur" type="button">Soft Blur</button>
+            <button data-fill="match" type="button">Match Color</button>
+          </div>
+          <p class="hint" id="frameHint">Drag the bright square to choose which part of the 16:9 shot stays on the tiny screen.</p>
+        </div>
+
+        <div class="panel">
+          <h2>Exact ESP32 screen preview</h2>
+          <div class="bezel" id="bezel">
+            <div class="tft crop fill-black" id="tft">
+              <div class="blur-bg hidden" id="blurBg">
+                <svg viewBox="0 0 320 180" aria-hidden="true">
+                  <rect width="320" height="180" fill="#c44b3a"/>
+                  <circle cx="248" cy="46" r="18" fill="#ffe7b0"/>
+                  <path d="M0 118 L40 96 L78 112 L118 78 L160 108 L210 86 L250 110 L320 92 L320 180 L0 180 Z" fill="#2a1c28"/>
+                </svg>
+              </div>
+              <div class="scene" id="tftScene">
+                <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#1b2450"/>
+                      <stop offset="0.45" stop-color="#c44b3a"/>
+                      <stop offset="1" stop-color="#f0a15a"/>
+                    </linearGradient>
+                  </defs>
+                  <rect width="320" height="180" fill="url(#sky2)"/>
+                  <circle cx="248" cy="46" r="18" fill="#ffe7b0"/>
+                  <ellipse cx="70" cy="48" rx="46" ry="12" fill="#f2c2a0" opacity="0.45"/>
+                  <path d="M0 118 L40 96 L78 112 L118 78 L160 108 L210 86 L250 110 L320 92 L320 180 L0 180 Z" fill="#2a1c28"/>
+                  <rect x="0" y="132" width="320" height="48" fill="#1a2233"/>
+                  <rect x="62" y="98" width="14" height="38" fill="#221828"/>
+                  <rect x="206" y="90" width="16" height="46" fill="#241a28"/>
+                  <circle cx="160" cy="118" r="10" fill="#f3d2b0"/>
+                  <path d="M148 132 Q160 124 172 132 L176 156 L144 156 Z" fill="#e85d4c"/>
+                </svg>
+              </div>
+            </div>
+            <div class="tft-label" id="tftLabel">128×128 · ST7735S · Fill</div>
+          </div>
+          <p class="hint">This bezel is the physical EvaPulse display. What you see here is what the TFT will show.</p>
+        </div>
+      </div>
+
+      <div class="trim" id="trimBar">
+        <h2>Simple trim · keep only the part you want</h2>
+        <div class="times"><span id="tStart">0:00 → 1:30</span><span>Drag handles or tap a preset</span></div>
+        <div class="seg" id="trimPresets" style="margin:8px 0;">
+          <button data-trim="full" type="button">Full 4:04</button>
+          <button class="on" data-trim="90" type="button">90s Opening</button>
+          <button data-trim="15" type="button">15s Loop</button>
+          <button data-trim="custom" type="button">Custom</button>
+        </div>
+        <div class="wave">
+          <div class="bars" id="bars"></div>
+          <div class="dim" id="dimL"></div>
+          <div class="dim" id="dimR"></div>
+          <div class="sel" id="sel"></div>
+        </div>
+        <div class="times"><span>0:00</span><span>4:04 source</span></div>
+        <p class="note">Shorter clips = higher FPS &amp; sharper picture on 4 MB ESP32</p>
+      </div>
+    </section>
+
+    <!-- PAGE 4 -->
+    <section class="page" id="page-compress">
+      <div class="kicker">
+        <div>
+          <h1>Step 3 · Smart Auto-Compression</h1>
+          <p>EvaPulse converts on your phone or PC, then sends ESP32-safe files only.</p>
+        </div>
+        <div class="chip">LittleFS budget</div>
+      </div>
+
+      <div class="steps">
+        <span class="step done">1. Upload ✓</span>
+        <span class="step done">2. Frame ✓</span>
+        <span class="step now">3. Compress</span>
+        <span class="step">4. Send</span>
+      </div>
+
+      <div class="tabs mode-tabs" id="outModes">
+        <button class="on" data-out="av" type="button">Video + Sound</button>
+        <button data-out="video" type="button">Video Only (No Sound)</button>
+        <button data-out="audio" type="button">Sound Only</button>
+        <button data-out="ia" type="button">Image + Audio</button>
+      </div>
+
+      <div class="budget">
+        <h2>Fits on your ESP32</h2>
+        <div class="row" style="justify-content:space-between;">
+          <div>Estimated Output: <strong id="estOut">648 KB</strong></div>
+          <div>880 KB Free on ESP32</div>
+        </div>
+        <div class="meter" id="meter"><span id="meterFill"></span></div>
+        <div class="row" style="justify-content:space-between;">
+          <div class="fit-ok" id="fitMsg">✓ Fits cleanly — 232 KB spare</div>
+          <button type="button" id="autoFit">Auto-Fit to ESP32</button>
+        </div>
+      </div>
+
+      <div class="presets">
+        <div class="seg" id="qPresets">
+          <button class="on" data-q="bal" type="button">Auto Balanced (Recommended)</button>
+          <button data-q="fps" type="button">Smoother Motion (Higher FPS)</button>
+          <button data-q="img" type="button">Sharper Image (Higher Q)</button>
+          <button data-q="aud" type="button">Best Audio</button>
+        </div>
+      </div>
+
+      <div class="outs">
+        <details class="out" id="videoCard" open>
+          <summary>Video Card · guaranteed ESP32-safe</summary>
+          <div class="file" id="vFile">cruel_angels_thesis.evav · 412 KB</div>
+          <p class="meta" id="vMeta">128×128 Baseline 4:2:0 JPEG · 4–15 fps · Quality Q=18–80</p>
+          <div class="slider-row"><span>FPS</span><input id="fps" type="range" min="4" max="15" value="10" /><span id="fpsV">10 fps</span></div>
+          <div class="slider-row"><span>Quality</span><input id="qual" type="range" min="18" max="80" value="48" /><span id="qualV">Q=48</span></div>
+          <div class="toggle" id="soundToggleRow">
+            <span>Include Sound from Video</span>
+            <button class="sw on" id="soundSw" type="button" aria-pressed="true"></button>
+          </div>
+        </details>
+
+        <details class="out" id="audioCard" open>
+          <summary>Audio Card · mono MP3 for MAX98357A</summary>
+          <div class="file" id="aFile">cruel_angels_thesis.mp3 · 236 KB</div>
+          <p class="meta" id="aMeta">Mono · 22.05 / 44.1 kHz · Stripped ID3 · 32–96 kbps</p>
+          <div class="slider-row"><span>Bitrate</span><input id="br" type="range" min="32" max="96" step="8" value="48" /><span id="brV">48 kbps</span></div>
+          <div class="slider-row"><span>Rate</span><input id="sr" type="range" min="0" max="1" step="1" value="0" /><span id="srV">22.05 kHz</span></div>
+          <div class="hidden" id="muteBadge"><span class="badge">Muted / Speaker Unchanged</span></div>
+        </details>
+      </div>
+
+      <div class="dest">
+        <div class="line" id="destScreen">📺 Screen will play: cruel_angels_thesis.evav (412 KB)</div>
+        <div class="line" id="destSpeak">🔊 Speaker will play: cruel_angels_thesis.mp3 (236 KB · Synced)</div>
+        <button class="cta" type="button">Next: Choose Wi-Fi or Bluetooth →</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = {
+      media: "video",
+      disp: "128",
+      frame: "crop",
+      fill: "black",
+      pan: 0.5,
+      zoom: 1,
+      trim: "90",
+      out: "av",
+      q: "bal",
+      sound: true,
+      fps: 10,
+      qual: 48,
+      br: 48,
+      sr: 22050
+    };
+
+    const bars = $("bars");
+    for (let i = 0; i < 64; i++) {
+      const el = document.createElement("i");
+      el.style.height = (18 + Math.abs(Math.sin(i * 0.45) * 22) + (i % 5) * 2) + "px";
+      bars.appendChild(el);
+    }
+
+    function setOn(group, attr, value) {
+      group.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset[attr] === value));
+    }
+
+    function cropBox() {
+      const wrap = $("srcWrap");
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      const square = state.disp === "128";
+      let cw, ch;
+      if (state.frame === "fit") {
+        cw = w; ch = h;
+      } else if (square) {
+        ch = h / state.zoom;
+        cw = ch;
+      } else {
+        ch = h / state.zoom;
+        cw = ch * (240 / 320);
+        if (cw > w) { cw = w / state.zoom; ch = cw * (320 / 240); }
+      }
+      cw = Math.min(cw, w); ch = Math.min(ch, h);
+      const maxX = w - cw;
+      const x = Math.max(0, Math.min(maxX, state.pan * maxX));
+      const y = (h - ch) / 2;
+      return { w, h, x, y, cw, ch };
+    }
+
+    function paintCrop() {
+      const box = cropBox();
+      const focus = $("focus");
+      const fit = state.frame === "fit";
+      $("fitFrame").classList.toggle("hidden", !fit);
+      focus.classList.toggle("hidden", fit);
+      ["shL","shR","shT","shB"].forEach((id) => $(id).classList.toggle("hidden", fit));
+      if (!fit) {
+        focus.style.left = box.x + "px";
+        focus.style.top = box.y + "px";
+        focus.style.width = box.cw + "px";
+        focus.style.height = box.ch + "px";
+        $("shL").style.cssText = `left:0;top:0;width:${box.x}px;height:100%`;
+        $("shR").style.cssText = `left:${box.x + box.cw}px;top:0;right:0;height:100%`;
+        $("shT").style.cssText = `left:${box.x}px;top:0;width:${box.cw}px;height:${box.y}px`;
+        $("shB").style.cssText = `left:${box.x}px;top:${box.y + box.ch}px;width:${box.cw}px;bottom:0`;
+      }
+      const tft = $("tft");
+      tft.className = "tft " + (fit ? "fit" : "crop") + " fill-" + state.fill;
+      $("blurBg").classList.toggle("hidden", !(fit && state.fill === "blur"));
+      const svg = $("tftScene").querySelector("svg");
+      if (!fit) {
+        const panShift = (state.pan - 0.5) * 36;
+        svg.style.left = (50 - panShift) + "%";
+        svg.style.transform = "translateX(-50%) scale(" + state.zoom + ")";
+        svg.style.transformOrigin = "center center";
+      } else {
+        svg.style.left = "";
+        svg.style.transform = "none";
+      }
+      $("bezel").classList.toggle("wide", state.disp === "240");
+      const size = state.disp === "128" ? "128×128 · ST7735S" : "240×320 · ST7789V";
+      $("tftLabel").textContent = size + (fit ? " · Fit" : " · Fill");
+      $("cropCtrls").classList.toggle("hidden", fit);
+      $("fitCtrls").classList.toggle("hidden", !fit);
+      $("frameHint").textContent = fit
+        ? "The whole 16:9 frame stays visible. Pick a background fill for the empty bars."
+        : "Drag the bright square to choose which part of the 16:9 shot stays on the tiny screen.";
+    }
+
+    function paintTrim() {
+      const map = {
+        full: { a: 0, b: 100, s: "0:00", e: "4:04" },
+        "90": { a: 0, b: 37, s: "0:00", e: "1:30" },
+        "15": { a: 8, b: 14, s: "0:20", e: "0:35" },
+        custom: { a: 12, b: 48, s: "0:29", e: "1:57" }
+      };
+      const t = map[state.trim];
+      $("sel").style.left = t.a + "%";
+      $("sel").style.width = (t.b - t.a) + "%";
+      $("dimL").style.left = "0";
+      $("dimL").style.width = t.a + "%";
+      $("dimR").style.left = t.b + "%";
+      $("dimR").style.width = (100 - t.b) + "%";
+      $("tStart").textContent = t.s + " → " + t.e;
+      $("trimBar").classList.toggle("hidden", state.media === "image");
+    }
+
+    function sizes() {
+      const trimFactor = state.trim === "full" ? 2.71 : state.trim === "15" ? 0.18 : state.trim === "custom" ? 1.12 : 1;
+      const fpsF = state.fps / 10;
+      const qF = 0.72 + ((state.qual - 18) / 62) * 0.56;
+      let video = Math.round(412 * trimFactor * fpsF * qF);
+      let image = state.disp === "240" ? 148 : 86;
+      const durF = state.trim === "full" ? 244 / 90 : state.trim === "15" ? 15 / 90 : state.trim === "custom" ? 88 / 90 : 1;
+      let audio = Math.round(236 * durF * (state.br / 48) * (state.sr === 44100 ? 1.12 : 1));
+      if (state.out === "video") audio = 0;
+      if (state.out === "audio") { video = 0; image = 0; }
+      if (state.out === "ia") video = image;
+      if (state.out === "av" && !state.sound) audio = 0;
+      if (state.out === "av" && state.trim === "90" && state.fps === 10 && state.qual === 48 && state.br === 48 && state.sr === 22050 && state.sound) {
+        video = 412;
+        audio = 236;
+      }
+      const total = (state.out === "ia" ? image : video) + audio;
+      return { video, image, audio, total };
+    }
+
+    function paintCompress() {
+      const s = sizes();
+      $("fpsV").textContent = state.fps + " fps";
+      $("qualV").textContent = "Q=" + state.qual;
+      $("brV").textContent = state.br + " kbps";
+      $("srV").textContent = state.sr === 44100 ? "44.1 kHz" : "22.05 kHz";
+      $("estOut").textContent = s.total + " KB";
+      const pct = Math.min(100, (s.total / 880) * 100);
+      $("meterFill").style.width = pct + "%";
+      $("meter").classList.toggle("over", s.total > 880);
+      const spare = 880 - s.total;
+      $("fitMsg").textContent = s.total <= 880
+        ? "✓ Fits cleanly — " + spare + " KB spare"
+        : "Over budget by " + (s.total - 880) + " KB — tap Auto-Fit";
+      $("fitMsg").style.color = s.total <= 880 ? "var(--success, #22c55e)" : "var(--destructive, #ef4444)";
+
+      const videoOn = state.out === "av" || state.out === "video" || state.out === "ia";
+      const audioOn = state.out === "av" || state.out === "audio" || state.out === "ia";
+      const muted = state.out === "video" || (state.out === "av" && !state.sound);
+      $("videoCard").classList.toggle("dim", !videoOn);
+      $("audioCard").classList.toggle("dim", muted || !audioOn && state.out !== "audio");
+      if (state.out === "audio") $("audioCard").classList.remove("dim");
+      $("muteBadge").classList.toggle("hidden", !muted);
+      $("soundToggleRow").classList.toggle("hidden", state.out !== "av");
+      $("soundSw").classList.toggle("on", state.sound && state.out === "av");
+
+      if (state.out === "ia") {
+        $("videoCard").querySelector("summary").textContent = "Image Card · guaranteed ESP32-safe";
+        $("vFile").textContent = "cruel_angels_thesis.jpg · " + s.image + " KB";
+        $("vMeta").textContent = (state.disp === "128" ? "128×128" : "240×320") + " Baseline 4:2:0 JPEG · still frame";
+      } else {
+        $("videoCard").querySelector("summary").textContent = "Video Card · guaranteed ESP32-safe";
+        $("vFile").textContent = "cruel_angels_thesis.evav · " + s.video + " KB";
+        $("vMeta").textContent = (state.disp === "128" ? "128×128" : "240×320") + " Baseline 4:2:0 JPEG · " + state.fps + " fps · Q=" + state.qual;
+      }
+      $("aFile").textContent = muted ? "Speaker unchanged" : "cruel_angels_thesis.mp3 · " + s.audio + " KB";
+      $("aMeta").textContent = muted
+        ? "Audio is skipped for this mode."
+        : "Mono · " + (state.sr === 44100 ? "44.1" : "22.05") + " kHz · Stripped ID3 · " + state.br + " kbps";
+
+      if (state.out === "audio") {
+        $("destScreen").textContent = "📺 Screen will keep the current face / visualizer";
+        $("destSpeak").textContent = "🔊 Speaker will play: cruel_angels_thesis.mp3 (" + s.audio + " KB)";
+      } else if (state.out === "ia") {
+        $("destScreen").textContent = "📺 Screen will show: cruel_angels_thesis.jpg (" + s.image + " KB)";
+        $("destSpeak").textContent = "🔊 Speaker will play: cruel_angels_thesis.mp3 (" + s.audio + " KB · Synced)";
+      } else if (muted) {
+        $("destScreen").textContent = "📺 Screen will play: cruel_angels_thesis.evav (" + s.video + " KB)";
+        $("destSpeak").textContent = "🔊 Speaker will play: Muted / Speaker Unchanged";
+      } else {
+        $("destScreen").textContent = "📺 Screen will play: cruel_angels_thesis.evav (" + s.video + " KB)";
+        $("destSpeak").textContent = "🔊 Speaker will play: cruel_angels_thesis.mp3 (" + s.audio + " KB · Synced)";
+      }
+    }
+
+    $("mediaTabs").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.media = b.dataset.media;
+      setOn($("mediaTabs"), "media", state.media);
+      $("page-frame").querySelector(".chip").textContent = state.media === "image" ? "desk_buddy_still.jpg" : "cruel_angels_thesis.mp4";
+      paintTrim();
+    });
+
+    $("dispTabs").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.disp = b.dataset.disp;
+      setOn($("dispTabs"), "disp", state.disp);
+      paintCrop(); paintCompress();
+    });
+
+    $("frameModes").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.frame = b.dataset.frame;
+      $("frameModes").querySelectorAll(".mode").forEach((m) => {
+        m.classList.toggle("on", m.dataset.frame === state.frame);
+      });
+      paintCrop();
+    });
+
+    $("cropCtrls").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.pan === "center") { state.pan = 0.5; state.zoom = 1; }
+      if (b.dataset.pan === "left") { state.pan = Math.max(0, state.pan - 0.18); }
+      if (b.dataset.zoom === "in") { state.zoom = state.zoom >= 1.35 ? 1 : state.zoom + 0.18; }
+      $("cropCtrls").querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      paintCrop();
+    });
+
+    $("fitCtrls").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.fill = b.dataset.fill;
+      setOn($("fitCtrls"), "fill", state.fill);
+      paintCrop();
+    });
+
+    $("trimPresets").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.trim = b.dataset.trim;
+      setOn($("trimPresets"), "trim", state.trim);
+      paintTrim(); paintCompress();
+    });
+
+    $("outModes").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.out = b.dataset.out;
+      setOn($("outModes"), "out", state.out);
+      paintCompress();
+    });
+
+    $("qPresets").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.q = b.dataset.q;
+      setOn($("qPresets"), "q", state.q);
+      if (state.q === "bal") { state.fps = 10; state.qual = 48; state.br = 48; state.sr = 22050; }
+      if (state.q === "fps") { state.fps = 15; state.qual = 36; state.br = 40; }
+      if (state.q === "img") { state.fps = 8; state.qual = 72; state.br = 48; }
+      if (state.q === "aud") { state.fps = 8; state.qual = 40; state.br = 80; state.sr = 44100; }
+      $("fps").value = state.fps; $("qual").value = state.qual; $("br").value = state.br;
+      $("sr").value = state.sr === 44100 ? 1 : 0;
+      paintCompress();
+    });
+
+    ["fps","qual","br"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        state[id === "qual" ? "qual" : id] = Number($(id).value);
+        paintCompress();
+      });
+    });
+    $("sr").addEventListener("input", () => {
+      state.sr = $("sr").value === "1" ? 44100 : 22050;
+      paintCompress();
+    });
+
+    $("soundSw").addEventListener("click", () => {
+      state.sound = !state.sound;
+      paintCompress();
+    });
+
+    $("autoFit").addEventListener("click", () => {
+      state.trim = "90";
+      state.q = "bal";
+      state.fps = 10; state.qual = 48; state.br = 48; state.sr = 22050;
+      $("fps").value = 10; $("qual").value = 48; $("br").value = 48; $("sr").value = 0;
+      setOn($("trimPresets"), "trim", "90");
+      setOn($("qPresets"), "q", "bal");
+      paintTrim(); paintCompress();
+    });
+
+    const focus = $("focus");
+    let drag = null;
+    focus.addEventListener("pointerdown", (e) => {
+      drag = { x: e.clientX, pan: state.pan };
+      focus.setPointerCapture(e.pointerId);
+    });
+    focus.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const box = cropBox();
+      const maxX = Math.max(1, box.w - box.cw);
+      state.pan = Math.max(0, Math.min(1, drag.pan + (e.clientX - drag.x) / maxX));
+      paintCrop();
+    });
+    focus.addEventListener("pointerup", () => { drag = null; });
+
+    window.addEventListener("resize", paintCrop);
+    paintCrop(); paintTrim(); paintCompress();
+  </script>
+</body>
+</html>
