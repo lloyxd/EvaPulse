@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvaPulse — Transfer Logs</title>
+  <style>
+    :root {
+      --shell: #171821;
+      --card: #21222D;
+      --line: #262835;
+      --mint: #A9DFD8;
+      --peach: #FEB95A;
+      --sky: #20AEF3;
+      --lav: #F2C8ED;
+      --err: #F87171;
+      --text: #FFFFFF;
+      --muted: #8B8E9B;
+      --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    html, body {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    .page {
+      width: 728px;
+      max-width: 100%;
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+
+    .shell {
+      width: 728px;
+      max-width: 100%;
+      background: var(--shell);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.4;
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      overflow: hidden;
+    }
+
+    .rail {
+      width: 52px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 28px 0;
+      border-right: 1px solid var(--line);
+    }
+
+    .rail-btn {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .rail-btn svg { display: block; }
+
+    .rail-btn.active {
+      color: var(--mint);
+    }
+
+    .rail-btn.active::after {
+      content: "";
+      position: absolute;
+      right: -8px;
+      top: 8px;
+      width: 2px;
+      height: 20px;
+      border-radius: 2px;
+      background: var(--mint);
+    }
+
+    .main {
+      min-width: 0;
+      padding: 26px 24px 26px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .filters {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pill.active {
+      background: var(--mint);
+      color: var(--shell);
+    }
+
+    .clear-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .clear-btn:hover { color: var(--text); }
+
+    .conn-card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .tile {
+      background: var(--shell);
+      border-radius: 10px;
+      padding: 14px 16px;
+      min-width: 0;
+    }
+
+    .tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .radio {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .radio.wifi { color: var(--sky); }
+    .radio.ble { color: var(--lav); }
+
+    .state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: 0 0 7px;
+    }
+
+    .dot.on { background: var(--mint); }
+    .dot.off {
+      background: transparent;
+      box-shadow: inset 0 0 0 1.5px var(--muted);
+    }
+
+    .tile-meta {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tile-meta span { color: var(--text); }
+
+    .list {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 8px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px 0;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .row:last-child,
+    .row.last-visible { border-bottom: 0; }
+
+    .row.hidden { display: none; }
+
+    .row-main {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .title {
+      font-size: 14px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .kind {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--shell);
+    }
+
+    .kind.wifi { background: var(--sky); }
+    .kind.ble { background: var(--lav); }
+
+    .row-side {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .status {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .status.ok { color: var(--mint); }
+    .status.fail { color: var(--err); }
+
+    .time {
+      color: var(--muted);
+      font-size: 12px;
+      min-width: 52px;
+      text-align: right;
+    }
+
+    .stats {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .bar {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--shell);
+      overflow: hidden;
+    }
+
+    .bar > i {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+    }
+
+    .bar.wifi > i { background: var(--mint); }
+    .bar.ble > i { background: var(--lav); }
+    .bar.fail > i { background: var(--err); opacity: 0.7; }
+
+    .detail {
+      display: none;
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .row.open .detail { display: block; }
+
+    .empty {
+      display: none;
+      padding: 28px 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .empty.show { display: block; }
+
+    button:focus-visible {
+      outline: 2px solid var(--mint);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="shell">
+      <nav class="rail" aria-label="Main">
+        <button type="button" class="rail-btn" aria-label="Home" title="Home">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-btn" aria-label="Send" title="Send">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-btn" aria-label="Library" title="Library">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="7" height="7" rx="1.5"/>
+            <rect x="13" y="4" width="7" height="7" rx="1.5"/>
+            <rect x="4" y="13" width="7" height="7" rx="1.5"/>
+            <rect x="13" y="13" width="7" height="7" rx="1.5"/>
+          </svg>
+        </button>
+        <button type="button" class="rail-btn active" aria-label="Activity" title="Logs" aria-current="page">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12h3l2.2-5.5L13 18l2.2-6H20"/>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="main">
+        <header class="topbar">
+          <h1>Transfer Logs</h1>
+          <div class="header-actions">
+            <div class="filters" role="tablist" aria-label="Filter transfers">
+              <button type="button" class="pill active" data-filter="all">All</button>
+              <button type="button" class="pill" data-filter="wifi">Wi-Fi</button>
+              <button type="button" class="pill" data-filter="ble">Bluetooth</button>
+            </div>
+            <button type="button" class="clear-btn" id="clearBtn">Clear</button>
+          </div>
+        </header>
+
+        <section class="conn-card" aria-label="Connections">
+          <article class="tile">
+            <div class="tile-top">
+              <span class="radio wifi">Wi-Fi</span>
+              <span class="state"><span class="dot on" aria-hidden="true"></span>Connected</span>
+            </div>
+            <p class="tile-meta"><span>http://evapulse.local</span> · Avg 31 KB/s</p>
+          </article>
+          <article class="tile">
+            <div class="tile-top">
+              <span class="radio ble">Bluetooth</span>
+              <span class="state"><span class="dot off" aria-hidden="true"></span>Standby</span>
+            </div>
+            <p class="tile-meta"><span>EvaPulse-Sync</span> · Avg 12 KB/s</p>
+          </article>
+        </section>
+
+        <section class="list" aria-label="Transfer history">
+          <button type="button" class="row" data-radio="wifi" data-detail="Verified on EvaPulse · Screen + Speaker">
+            <div class="row-main">
+              <div class="meta">
+                <span class="title">Cruel Angel's Thesis</span>
+                <span class="kind wifi">Wi-Fi</span>
+              </div>
+              <div class="row-side">
+                <span class="status ok">✓ Sent</span>
+                <span class="time">2:14 PM</span>
+              </div>
+            </div>
+            <p class="stats">648 KB · 18.7 s · 31.4 KB/s</p>
+            <div class="bar wifi" aria-hidden="true"><i style="width:100%"></i></div>
+            <p class="detail">Verified on EvaPulse · Screen + Speaker</p>
+          </button>
+
+          <button type="button" class="row" data-radio="ble" data-detail="Verified on EvaPulse · Screen">
+            <div class="row-main">
+              <div class="meta">
+                <span class="title">DIY Wall Art</span>
+                <span class="kind ble">Bluetooth</span>
+              </div>
+              <div class="row-side">
+                <span class="status ok">✓ Sent</span>
+                <span class="time">1:52 PM</span>
+              </div>
+            </div>
+            <p class="stats">154 KB · 13.1 s · 11.7 KB/s</p>
+            <div class="bar ble" aria-hidden="true"><i style="width:37%"></i></div>
+            <p class="detail">Verified on EvaPulse · Screen</p>
+          </button>
+
+          <button type="button" class="row" data-radio="wifi" data-detail="Verified on EvaPulse · Screen">
+            <div class="row-main">
+              <div class="meta">
+                <span class="title">Beach Sunset</span>
+                <span class="kind wifi">Wi-Fi</span>
+              </div>
+              <div class="row-side">
+                <span class="status ok">✓ Sent</span>
+                <span class="time">1:40 PM</span>
+              </div>
+            </div>
+            <p class="stats">18 KB · 0.6 s · 30.0 KB/s</p>
+            <div class="bar wifi" aria-hidden="true"><i style="width:96%"></i></div>
+            <p class="detail">Verified on EvaPulse · Screen</p>
+          </button>
+
+          <button type="button" class="row" data-radio="ble" data-detail="Connection lost — retry over Wi-Fi">
+            <div class="row-main">
+              <div class="meta">
+                <span class="title">Long Clip Test</span>
+                <span class="kind ble">Bluetooth</span>
+              </div>
+              <div class="row-side">
+                <span class="status fail">✕ Failed</span>
+                <span class="time">1:12 PM</span>
+              </div>
+            </div>
+            <p class="stats">420 KB · Dropped</p>
+            <div class="bar ble fail" aria-hidden="true"><i style="width:42%"></i></div>
+            <p class="detail">Connection lost — retry over Wi-Fi</p>
+          </button>
+
+          <p class="empty" id="emptyState">No transfers in this view.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var pills = document.querySelectorAll(".pill");
+      var list = document.querySelector(".list");
+      var emptyState = document.getElementById("emptyState");
+      var currentFilter = "all";
+
+      function rows() {
+        return Array.prototype.slice.call(document.querySelectorAll(".row"));
+      }
+
+      function applyFilter(filter) {
+        currentFilter = filter;
+        var visible = [];
+        rows().forEach(function (row) {
+          var radio = row.getAttribute("data-radio");
+          var show = filter === "all" || radio === filter;
+          row.classList.toggle("hidden", !show);
+          row.classList.remove("last-visible");
+          if (!show) row.classList.remove("open");
+          if (show) visible.push(row);
+        });
+        if (visible.length) visible[visible.length - 1].classList.add("last-visible");
+        emptyState.classList.toggle("show", visible.length === 0);
+      }
+
+      pills.forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          pills.forEach(function (p) { p.classList.remove("active"); });
+          pill.classList.add("active");
+          applyFilter(pill.getAttribute("data-filter"));
+        });
+      });
+
+      list.addEventListener("click", function (event) {
+        var row = event.target.closest(".row");
+        if (!row) return;
+        var wasOpen = row.classList.contains("open");
+        rows().forEach(function (item) { item.classList.remove("open"); });
+        if (!wasOpen) row.classList.add("open");
+      });
+
+      document.getElementById("clearBtn").addEventListener("click", function () {
+        rows().forEach(function (row) { row.remove(); });
+        applyFilter(currentFilter);
+      });
+
+      applyFilter("all");
+    })();
+  </script>
+</body>
+</html>
