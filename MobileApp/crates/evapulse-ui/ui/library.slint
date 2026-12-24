@@ -1,0 +1,291 @@
+import { Palette } from "theme.slint";
+import {
+    Card, PillBtn, KindPill, LiveTag, MintCta, GhostBtn, SubtleBtn, FieldBox, IconTap, ErrorNote, Hairline, LibraryRowData
+} from "components.slint";
+
+component LibraryRow inherits Rectangle {
+    in property <LibraryRowData> item;
+    callback play-both(string);
+    callback play-screen(string);
+    callback play-speaker(string);
+    callback delete-item(string);
+    background: transparent;
+
+    VerticalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: root.item.title;
+                color: Palette.text;
+                font-size: 14px;
+                font-weight: 650;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            KindPill {
+                label: root.item.kind-label;
+                fill: root.item.kind == "video_sound" ? Palette.lav
+                    : root.item.kind == "video" ? Palette.mint
+                    : root.item.kind == "image" ? Palette.sky
+                    : Palette.peach;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if root.item.kind == "video_sound": MintCta {
+                label: "Play Both";
+                btn-height: 38px;
+                clicked => { root.play-both(root.item.id); }
+            }
+            if root.item.kind == "video_sound": GhostBtn {
+                label: "Screen Only";
+                btn-height: 38px;
+                clicked => { root.play-screen(root.item.id); }
+            }
+            if (root.item.kind == "video" || root.item.kind == "image") && !root.item.on-screen: GhostBtn {
+                label: "Play on Screen";
+                btn-height: 38px;
+                clicked => { root.play-screen(root.item.id); }
+            }
+            if root.item.kind == "sound" && !root.item.on-speaker: GhostBtn {
+                label: "Play on Speaker";
+                btn-height: 38px;
+                clicked => { root.play-speaker(root.item.id); }
+            }
+            if root.item.on-screen: LiveTag { label: "On Screen"; tone: Palette.sky; }
+            if root.item.on-speaker: LiveTag { label: "On Speaker"; tone: Palette.peach; }
+            Rectangle { horizontal-stretch: 1; }
+            IconTap {
+                commands: "M5 7 H19 M9 7 V5 H15 V7 M8 7 L9 19 H15 L16 7";
+                clicked => { root.delete-item(root.item.id); }
+            }
+        }
+    }
+}
+
+export component LibraryPage inherits Rectangle {
+    in property <int> library-filter: 0;
+    in property <[LibraryRowData]> library-rows;
+    in property <string> library-transport: "wifi";
+    in-out property <bool> wifi-setup-open: false;
+    in-out property <string> wifi-ssid: "";
+    in-out property <string> wifi-password: "";
+    in-out property <bool> clear-confirm: false;
+    in property <string> error-text: "";
+
+    callback set-library-filter(int);
+    callback play-both(string);
+    callback play-screen(string);
+    callback play-speaker(string);
+    callback delete-item(string);
+    callback set-library-transport(string);
+    callback toggle-wifi-setup();
+    callback save-wifi(string, string);
+    callback request-clear-all();
+    callback confirm-clear-all();
+    callback cancel-clear-all();
+
+    background: Palette.shell;
+
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        content := VerticalLayout {
+            width: flick.width;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 16px;
+            padding-bottom: 20px;
+            spacing: 14px;
+            alignment: start;
+
+            Text {
+                text: "Saved on EvaPulse";
+                color: Palette.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                PillBtn {
+                    label: "All";
+                    active: root.library-filter == 0;
+                    clicked => { root.set-library-filter(0); }
+                }
+                PillBtn {
+                    label: "Videos";
+                    active: root.library-filter == 1;
+                    clicked => { root.set-library-filter(1); }
+                }
+                PillBtn {
+                    label: "Images";
+                    active: root.library-filter == 2;
+                    clicked => { root.set-library-filter(2); }
+                }
+                PillBtn {
+                    label: "Sounds";
+                    active: root.library-filter == 3;
+                    clicked => { root.set-library-filter(3); }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    if root.library-rows.length == 0: Text {
+                        text: "Nothing in this filter.";
+                        color: Palette.muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        height: 72px;
+                        vertical-alignment: center;
+                    }
+                    for row[idx] in root.library-rows: VerticalLayout {
+                        spacing: 0px;
+                        LibraryRow {
+                            item: row;
+                            play-both(id) => { root.play-both(id); }
+                            play-screen(id) => { root.play-screen(id); }
+                            play-speaker(id) => { root.play-speaker(id); }
+                            delete-item(id) => { root.delete-item(id); }
+                        }
+                        if idx < root.library-rows.length - 1: Hairline { }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: "Connection";
+                            color: Palette.text;
+                            font-size: 14px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            background: Palette.shell;
+                            border-radius: 10px;
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 8px;
+                                    background: root.library-transport == "wifi" ? Palette.mint : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: "Wi-Fi";
+                                            color: root.library-transport == "wifi" ? Palette.shell : Palette.muted;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.set-library-transport("wifi"); }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 8px;
+                                    background: root.library-transport == "ble" ? Palette.mint : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: "Bluetooth";
+                                            color: root.library-transport == "ble" ? Palette.shell : Palette.muted;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.set-library-transport("ble"); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        SubtleBtn {
+                            label: "Wi-Fi Setup";
+                            clicked => {
+                                root.wifi-setup-open = !root.wifi-setup-open;
+                                root.toggle-wifi-setup();
+                            }
+                        }
+                        if !root.clear-confirm: SubtleBtn {
+                            label: "Clear All";
+                            clicked => {
+                                root.clear-confirm = true;
+                                root.request-clear-all();
+                            }
+                        }
+                        if root.clear-confirm: SubtleBtn {
+                            label: "Confirm Clear";
+                            clicked => {
+                                root.clear-confirm = false;
+                                root.confirm-clear-all();
+                            }
+                        }
+                        if root.clear-confirm: SubtleBtn {
+                            label: "Cancel";
+                            clicked => {
+                                root.clear-confirm = false;
+                                root.cancel-clear-all();
+                            }
+                        }
+                    }
+                    if root.wifi-setup-open: VerticalLayout {
+                        spacing: 10px;
+                        Hairline { }
+                        Text { text: "SSID"; color: Palette.muted; font-size: 11px; font-weight: 650; }
+                        FieldBox {
+                            value <=> root.wifi-ssid;
+                            placeholder: "Network name";
+                        }
+                        Text { text: "Password"; color: Palette.muted; font-size: 11px; font-weight: 650; }
+                        FieldBox {
+                            value <=> root.wifi-password;
+                            placeholder: "Password";
+                            password: true;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            MintCta {
+                                label: "Save";
+                                clicked => { root.save-wifi(root.wifi-ssid, root.wifi-password); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ErrorNote { message: root.error-text; }
+        }
+    }
+}
