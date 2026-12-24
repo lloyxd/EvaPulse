@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Saved on EvaPulse</title>
+  <style>
+    :root {
+      --shell: #171821;
+      --card: #21222D;
+      --line: #262835;
+      --mint: #A9DFD8;
+      --peach: #FEB95A;
+      --sky: #20AEF3;
+      --lav: #F2C8ED;
+      --text: #FFFFFF;
+      --muted: #8B8E9B;
+      --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    html, body {
+      background: transparent;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    .shell {
+      width: 728px;
+      max-width: 100%;
+      background: var(--shell);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.4;
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      overflow: hidden;
+    }
+
+    .rail {
+      width: 52px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 28px 0;
+      border-right: 1px solid var(--line);
+    }
+
+    .rail-btn {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .rail-btn svg { display: block; }
+
+    .rail-btn.active {
+      color: var(--mint);
+    }
+
+    .rail-btn.active::after {
+      content: "";
+      position: absolute;
+      right: -8px;
+      top: 8px;
+      width: 2px;
+      height: 20px;
+      border-radius: 2px;
+      background: var(--mint);
+    }
+
+    .main {
+      min-width: 0;
+      padding: 28px 24px 28px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .filters {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .pill {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pill.active {
+      background: var(--mint);
+      color: var(--shell);
+    }
+
+    .list {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 10px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 24px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .row:last-child { border-bottom: 0; }
+
+    .row.hidden { display: none; }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .title {
+      font-size: 14px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .kind {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .kind.lav {
+      color: var(--shell);
+      background: var(--lav);
+    }
+
+    .kind.mint {
+      color: var(--shell);
+      background: var(--mint);
+    }
+
+    .kind.sky {
+      color: var(--shell);
+      background: var(--sky);
+    }
+
+    .kind.peach {
+      color: var(--shell);
+      background: var(--peach);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      border: 0;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn.mint {
+      background: var(--mint);
+      color: var(--shell);
+    }
+
+    .btn.ghost {
+      background: var(--shell);
+      color: var(--text);
+    }
+
+    .btn.subtle {
+      background: transparent;
+      color: var(--muted);
+      font-weight: 650;
+      padding: 8px 10px;
+    }
+
+    .btn.icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      background: var(--shell);
+      color: var(--muted);
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+    }
+
+    .btn.icon svg { display: block; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--shell);
+    }
+
+    .tag.sky { color: var(--sky); }
+    .tag.peach { color: var(--peach); }
+
+    .footer {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 22px 20px;
+    }
+
+    .footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .conn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .conn strong {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .toggle {
+      display: inline-flex;
+      background: var(--shell);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .toggle button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .toggle button.active {
+      background: var(--mint);
+      color: var(--shell);
+    }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .wifi-form {
+      display: none;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 10px;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    .wifi-form.open { display: grid; }
+
+    .wifi-form label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+    }
+
+    .wifi-form input {
+      width: 100%;
+      border: 0;
+      background: var(--shell);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      outline: none;
+    }
+
+    .wifi-form .btn.mint {
+      align-self: end;
+      height: 38px;
+    }
+
+    .empty {
+      display: none;
+      padding: 28px 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .empty.show { display: block; }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--mint);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Main">
+      <button type="button" class="rail-btn" aria-label="Home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" aria-label="Send">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn active" aria-label="Library" aria-current="page">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="4" width="7" height="7" rx="1.5"/>
+          <rect x="13" y="4" width="7" height="7" rx="1.5"/>
+          <rect x="4" y="13" width="7" height="7" rx="1.5"/>
+          <rect x="13" y="13" width="7" height="7" rx="1.5"/>
+        </svg>
+      </button>
+    </nav>
+
+    <div class="main">
+      <header class="topbar">
+        <h1>Saved on EvaPulse</h1>
+        <div class="filters" role="tablist" aria-label="Filter library">
+          <button type="button" class="pill active" data-filter="all">All</button>
+          <button type="button" class="pill" data-filter="video">Videos</button>
+          <button type="button" class="pill" data-filter="image">Images</button>
+          <button type="button" class="pill" data-filter="sound">Sounds</button>
+        </div>
+      </header>
+
+      <section class="list" aria-label="Saved media">
+        <article class="row" data-kind="video">
+          <div class="meta">
+            <span class="title">Cruel Angel's Thesis</span>
+            <span class="kind lav">Video + Sound</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn mint">Play Both</button>
+            <button type="button" class="btn ghost">Screen Only</button>
+            <button type="button" class="btn icon" aria-label="Delete Cruel Angel's Thesis">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M9 7V5h6v2M8 7l1 13h6l1-13"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+
+        <article class="row" data-kind="video">
+          <div class="meta">
+            <span class="title">DIY Wall Art</span>
+            <span class="kind mint">Video</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn ghost">Play on Screen</button>
+            <button type="button" class="btn icon" aria-label="Delete DIY Wall Art">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M9 7V5h6v2M8 7l1 13h6l1-13"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+
+        <article class="row" data-kind="image">
+          <div class="meta">
+            <span class="title">Beach Sunset</span>
+            <span class="kind sky">Image</span>
+          </div>
+          <div class="actions">
+            <span class="tag sky">On Screen</span>
+            <button type="button" class="btn icon" aria-label="Delete Beach Sunset">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M9 7V5h6v2M8 7l1 13h6l1-13"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+
+        <article class="row" data-kind="sound">
+          <div class="meta">
+            <span class="title">Lofi Study</span>
+            <span class="kind peach">Sound</span>
+          </div>
+          <div class="actions">
+            <span class="tag peach">On Speaker</span>
+            <button type="button" class="btn icon" aria-label="Delete Lofi Study">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M9 7V5h6v2M8 7l1 13h6l1-13"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+
+        <p class="empty" id="emptyState">Nothing in this filter.</p>
+      </section>
+
+      <section class="footer">
+        <div class="footer-row">
+          <div class="conn">
+            <strong>Connection</strong>
+            <div class="toggle" role="group" aria-label="Connection">
+              <button type="button" class="active" id="modeWifi">Wi-Fi</button>
+              <button type="button" id="modeBle">Bluetooth</button>
+            </div>
+          </div>
+          <div class="footer-actions">
+            <button type="button" class="btn subtle" id="wifiSetup">Wi-Fi Setup</button>
+            <button type="button" class="btn subtle" id="clearAll">Clear All</button>
+          </div>
+        </div>
+        <form class="wifi-form" id="wifiForm">
+          <label>
+            SSID
+            <input id="ssid" type="text" value="Home" autocomplete="off" />
+          </label>
+          <label>
+            Password
+            <input id="pass" type="password" value="evapulse" autocomplete="off" />
+          </label>
+          <button type="submit" class="btn mint">Save</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var pills = document.querySelectorAll(".pill");
+      var rows = document.querySelectorAll(".row");
+      var emptyState = document.getElementById("emptyState");
+
+      function applyFilter(filter) {
+        var visible = 0;
+        rows.forEach(function (row) {
+          var kind = row.getAttribute("data-kind");
+          var show = filter === "all" || kind === filter || (filter === "video" && kind === "video");
+          row.classList.toggle("hidden", !show);
+          if (show) visible += 1;
+        });
+        emptyState.classList.toggle("show", visible === 0);
+      }
+
+      pills.forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          pills.forEach(function (p) { p.classList.remove("active"); });
+          pill.classList.add("active");
+          applyFilter(pill.getAttribute("data-filter"));
+        });
+      });
+
+      document.querySelectorAll(".btn.icon").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var row = btn.closest(".row");
+          if (row) row.remove();
+          var active = document.querySelector(".pill.active");
+          applyFilter(active ? active.getAttribute("data-filter") : "all");
+        });
+      });
+
+      var modeWifi = document.getElementById("modeWifi");
+      var modeBle = document.getElementById("modeBle");
+      modeWifi.addEventListener("click", function () {
+        modeWifi.classList.add("active");
+        modeBle.classList.remove("active");
+      });
+      modeBle.addEventListener("click", function () {
+        modeBle.classList.add("active");
+        modeWifi.classList.remove("active");
+      });
+
+      var wifiSetup = document.getElementById("wifiSetup");
+      var wifiForm = document.getElementById("wifiForm");
+      wifiSetup.addEventListener("click", function () {
+        wifiForm.classList.toggle("open");
+      });
+
+      wifiForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        wifiForm.classList.remove("open");
+      });
+
+      document.getElementById("clearAll").addEventListener("click", function () {
+        if (window.confirm("Clear everything saved on EvaPulse?")) {
+          document.querySelectorAll(".row").forEach(function (row) { row.remove(); });
+          applyFilter("all");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
