@@ -1,0 +1,549 @@
+import { Palette } from "theme.slint";
+
+export struct LibraryRowData {
+    id: string,
+    title: string,
+    kind: string,
+    kind-label: string,
+    on-screen: bool,
+    on-speaker: bool,
+}
+
+export struct TransferLogRowData {
+    id: string,
+    title: string,
+    transport: string,
+    ok: bool,
+    time-label: string,
+    stats-line: string,
+    speed-percent: float,
+    detail: string,
+    expanded: bool,
+}
+
+export component Card inherits Rectangle {
+    background: Palette.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Palette.line;
+}
+
+export component Hairline inherits Rectangle {
+    height: 1px;
+    background: Palette.line;
+}
+
+export component ConnDot inherits Rectangle {
+    in property <bool> on: false;
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: root.on ? Palette.mint : transparent;
+    border-width: root.on ? 0px : 1.5px;
+    border-color: Palette.muted;
+}
+
+export component MintCta inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> btn-height: 40px;
+    in property <length> font-px: 13px;
+    callback clicked();
+    height: root.btn-height;
+    border-radius: 10px;
+    background: Palette.mint;
+    opacity: root.enabled ? 1.0 : 0.45;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Palette.shell;
+            font-size: root.font-px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component GhostBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> btn-height: 40px;
+    in property <color> fill: Palette.shell;
+    callback clicked();
+    height: root.btn-height;
+    border-radius: 10px;
+    background: root.fill;
+    opacity: root.enabled ? 1.0 : 0.45;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Palette.text;
+            font-size: 13px;
+            font-weight: 650;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SubtleBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    min-width: 64px;
+    background: transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Palette.muted;
+            font-size: 13px;
+            font-weight: 650;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component PillBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> active-fill: Palette.mint;
+    in property <bool> ghosty: false;
+    in property <length> font-px: 12px;
+    in property <length> pad-x: 14px;
+    callback clicked();
+    height: 38px;
+    border-radius: 19px;
+    background: root.active ? root.active-fill : (root.ghosty ? Palette.shell : transparent);
+    border-width: root.ghosty && !root.active ? 1px : 0px;
+    border-color: Palette.line;
+    opacity: root.enabled ? 1.0 : 0.45;
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.active ? Palette.shell : Palette.muted;
+            font-size: root.font-px;
+            font-weight: 650;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component FieldBox inherits Rectangle {
+    in-out property <string> value;
+    in property <string> placeholder: "";
+    in property <bool> password: false;
+    height: 44px;
+    background: Palette.shell;
+    border-radius: 10px;
+    clip: true;
+    if root.value == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.placeholder;
+        color: Palette.muted;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text <=> root.value;
+        color: Palette.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+    }
+}
+
+export component ErrorNote inherits Text {
+    in property <string> message;
+    text: root.message;
+    color: Palette.err;
+    font-size: 12px;
+    wrap: word-wrap;
+    visible: root.message != "";
+    height: root.message == "" ? 0px : self.preferred-height;
+}
+
+export component VolumeSlider inherits Rectangle {
+    in-out property <int> value: 62;
+    callback changed(int);
+    height: 38px;
+    background: transparent;
+
+    track := Rectangle {
+        x: 0px;
+        y: (parent.height - 6px) / 2;
+        width: parent.width;
+        height: 6px;
+        border-radius: 3px;
+        background: Palette.line;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * (root.value / 100);
+            height: 100%;
+            border-radius: 3px;
+            background: Palette.mint;
+        }
+    }
+
+    thumb := Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Palette.mint;
+        x: (parent.width - 18px) * (root.value / 100);
+        y: (parent.height - 18px) / 2;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        function apply() {
+            root.value = Math.round(max(0, min(100, self.mouse-x / max(1px, root.width) * 100)));
+            root.changed(root.value);
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                apply();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                apply();
+            }
+        }
+    }
+}
+
+export component SoundToggle inherits Rectangle {
+    in property <bool> on: true;
+    in property <bool> enabled: true;
+    callback toggled();
+    height: 40px;
+    background: transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.on ? Palette.peach-switch-bg : Palette.shell;
+                border-width: 1px;
+                border-color: root.on ? Palette.peach : Palette.line;
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: root.on ? Palette.peach : Palette.muted;
+                    x: root.on ? 20px : 2px;
+                    y: 2px;
+                }
+            }
+        }
+        Text {
+            text: root.on ? "On" : "Off";
+            color: Palette.text;
+            font-size: 13px;
+            font-weight: 650;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+export component DropWell inherits Rectangle {
+    in property <string> file-name: "";
+    in property <string> hint: "Tap to pick a file";
+    callback tapped();
+    min-height: 132px;
+    background: Palette.shell;
+    border-radius: 10px;
+    clip: true;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fit: fill;
+        commands: "M 3 1.2 H 97 A 2 2 0 0 1 98.8 3 V 97 A 2 2 0 0 1 97 98.8 H 3 A 2 2 0 0 1 1.2 97 V 3 A 2 2 0 0 1 3 1.2 Z";
+        fill: transparent;
+        stroke: Palette.drop-border;
+        stroke-width: 1.2px;
+        stroke-dash-array: [5px, 4px];
+    }
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 8px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Path {
+                width: 22px;
+                height: 22px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M12 16V6 M8 9 L12 5 L16 9 M5 18 H19";
+                fill: transparent;
+                stroke: Palette.muted;
+                stroke-width: 1.7px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+            }
+        }
+        if root.file-name != "": Text {
+            text: root.file-name;
+            color: Palette.text;
+            font-size: 13px;
+            font-weight: 650;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.file-name == "": Text {
+            text: root.hint;
+            color: Palette.muted;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.tapped(); }
+    }
+}
+
+export component KindPill inherits Rectangle {
+    in property <string> label;
+    in property <color> fill: Palette.mint;
+    height: 24px;
+    border-radius: 12px;
+    background: root.fill;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Palette.shell;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component DestPill inherits Rectangle {
+    in property <string> label;
+    in property <color> tone: Palette.sky;
+    in property <color> tint: Palette.sky-tint;
+    height: 26px;
+    border-radius: 13px;
+    background: root.tint;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.tone;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component LiveTag inherits Rectangle {
+    in property <string> label;
+    in property <color> tone: Palette.sky;
+    height: 28px;
+    border-radius: 14px;
+    background: Palette.shell;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.tone;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component IconTap inherits Rectangle {
+    in property <string> commands;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: Palette.shell;
+    Path {
+        x: 10px;
+        y: 10px;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.commands;
+        fill: transparent;
+        stroke: Palette.muted;
+        stroke-width: 1.7px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TrimRange inherits Rectangle {
+    in property <float> duration: 1;
+    in-out property <float> start: 0;
+    in-out property <float> end: 1;
+    callback start-changed(float);
+    callback end-changed(float);
+    height: 38px;
+    background: transparent;
+
+    property <float> safe-duration: max(0.1, root.duration);
+    property <float> start-ratio: max(0, min(1, root.start / root.safe-duration));
+    property <float> end-ratio: max(0, min(1, root.end / root.safe-duration));
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - 8px) / 2;
+        width: parent.width;
+        height: 8px;
+        border-radius: 4px;
+        background: Palette.shell;
+        Rectangle {
+            x: parent.width * root.start-ratio;
+            width: parent.width * max(0, root.end-ratio - root.start-ratio);
+            height: 100%;
+            border-radius: 4px;
+            background: Palette.mint;
+        }
+    }
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Palette.mint;
+        x: (parent.width - 18px) * root.start-ratio;
+        y: (parent.height - 18px) / 2;
+    }
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Palette.mint;
+        x: (parent.width - 18px) * root.end-ratio;
+        y: (parent.height - 18px) / 2;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        property <bool> drag-start: true;
+        function ratio() -> float {
+            return max(0, min(1, self.mouse-x / max(1px, root.width)));
+        }
+        function apply() {
+            if (self.drag-start) {
+                root.start = min(ratio() * root.safe-duration, root.end - 0.1);
+                root.start-changed(root.start);
+            } else {
+                root.end = max(ratio() * root.safe-duration, root.start + 0.1);
+                root.end-changed(root.end);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.drag-start = abs(ratio() - root.start-ratio) <= abs(ratio() - root.end-ratio);
+                apply();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                apply();
+            }
+        }
+    }
+}
+
+export component NavIcon inherits Path {
+    in property <int> kind: 0;
+    in property <bool> active: false;
+    width: 22px;
+    height: 22px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: root.active ? Palette.mint : Palette.muted;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: root.kind == 0
+        ? "M4 10.5 L12 4 L20 10.5 V20 A1 1 0 0 1 19 21 H14 V15 H10 V21 H5 A1 1 0 0 1 4 20 Z"
+        : root.kind == 1
+        ? "M12 5 V19 M5 12 H19"
+        : root.kind == 2
+        ? "M5.5 4 H9.5 A1.5 1.5 0 0 1 11 5.5 V9.5 A1.5 1.5 0 0 1 9.5 11 H5.5 A1.5 1.5 0 0 1 4 9.5 V5.5 A1.5 1.5 0 0 1 5.5 4 Z M14.5 4 H18.5 A1.5 1.5 0 0 1 20 5.5 V9.5 A1.5 1.5 0 0 1 18.5 11 H14.5 A1.5 1.5 0 0 1 13 9.5 V5.5 A1.5 1.5 0 0 1 14.5 4 Z M5.5 13 H9.5 A1.5 1.5 0 0 1 11 14.5 V18.5 A1.5 1.5 0 0 1 9.5 20 H5.5 A1.5 1.5 0 0 1 4 18.5 V14.5 A1.5 1.5 0 0 1 5.5 13 Z M14.5 13 H18.5 A1.5 1.5 0 0 1 20 14.5 V18.5 A1.5 1.5 0 0 1 18.5 20 H14.5 A1.5 1.5 0 0 1 13 18.5 V14.5 A1.5 1.5 0 0 1 14.5 13 Z"
+        : "M4 12 H7 L9.2 6.5 L13 18 L15.2 12 H20";
+}

@@ -1,0 +1,45 @@
+// EvaPulse charcoal + mint palette. Flat surfaces only — no blur or drop shadows.
+
+export global Palette {
+    out property <color> shell: #171821;
+    out property <color> card: #21222d;
+    out property <color> line: #262835;
+    out property <color> drop-border: #2e3140;
+    out property <color> mint: #a9dfd8;
+    out property <color> peach: #feb95a;
+    out property <color> sky: #20aef3;
+    out property <color> lav: #f2c8ed;
+    out property <color> err: #f87171;
+    out property <color> text: #ffffff;
+    out property <color> muted: #8b8e9b;
+    out property <color> sky-tint: #20aef31f;
+    out property <color> peach-tint: #feb95a1f;
+    out property <color> peach-switch-bg: #feb95a38;
+    out property <color> mint-tint: #a9dfd82e;
+    out property <color> shade: #17182194;
+    out property <color> device-well: #0d0e14;
+}
+
+export global Fmt {
+    public pure function clock(sec: float) -> string {
+        return Fmt.clock-int(Math.round(sec));
+    }
+
+    public pure function clock-int(total: int) -> string {
+        return "\{Fmt.pad2(Math.floor(total / 60))}:\{Fmt.pad2(Math.mod(total, 60))}";
+    }
+
+    public pure function pad2(n: int) -> string {
+        return n < 10 ? "0\{n}" : "\{n}";
+    }
+
+    public pure function connection-label(connected: bool, transport: string) -> string {
+        if (!connected) {
+            return "Offline";
+        }
+        if (transport == "ble") {
+            return "Bluetooth";
+        }
+        return "Connected · Wi-Fi";
+    }
+}
