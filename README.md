@@ -18,6 +18,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `feat/power-management` | *(Planned)* LiPo + 24/7 USB-C load sharing, battery sensing, brightness dimming |
 | `feat/wireless-sync` | *(Planned)* On-demand Wi-Fi/BLE media upload and control protocol |
 | `feat/companion-app` | React + TypeScript + FastAPI web companion (`CompanionApp/`) for media framing, auto-compression, Wi-Fi/BLE transfer, playback control, and transfer logs |
+| `feat/mobile-app` | Native Rust + Slint Android mobile companion (`MobileApp/`) matching the companion UI, tuned for Samsung Galaxy A21s (`arm64-v8a`, hardware video decoding, BLE GATT, Wi-Fi HTTP, and 360×800 desktop preview) |
 | `hardware/wiring-case` | *(Planned)* Pinout schematics, load-sharing circuit, and 3D enclosure files |
 
 ## Note on Media Assets
