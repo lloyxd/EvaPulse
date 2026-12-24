@@ -13,6 +13,8 @@ Audio-amplifier/music.h
 FormattedVideos/*.h
 VideoPlayer/video_data.h
 VideoPlayer/src/video_blob.S
+AVPlayer/av_data.h
+AVPlayer/src/av_blobs.S
 
 # Build & tool artifacts
 build/
