@@ -19,6 +19,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `feat/wireless-sync` | *(Planned)* On-demand Wi-Fi/BLE media upload and control protocol |
 | `feat/companion-app` | *(Planned)* Companion app for wireless media uploads and live control |
 | `hardware/wiring-case` | *(Planned)* Pinout schematics, load-sharing circuit, and 3D enclosure files |
+| `hardware/3d-design` | Parametric FreeCAD 1.1 desktop enclosure (`cad/`), STEP/STL exports, interference validation, and renders |
 
 ## Note on Media Assets
 
