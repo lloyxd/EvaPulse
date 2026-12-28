@@ -51,7 +51,10 @@ _SHIELD_SIZE = (18.00, 18.00, 3.20)
 _HEADER_ROW_PINS = 22
 _HEADER_PLASTIC_W = 2.54
 _PIN_SECTION = 0.64
-_ACTIVE_FACE_T = 0.30
+_GLASS_FRONT_RECESS = 0.06
+_ACTIVE_FRONT_Z = 0.02
+_ACTIVE_BACK_Z = -0.06
+_ACTIVE_FACE_T = _ACTIVE_FRONT_Z - _ACTIVE_BACK_Z
 _SPEAKER_RIM_T = 2.00
 _BTN_STEM_PROTRUDE = 1.70
 _SLIDER_HANDLE = (2.00, 2.00, 4.50)
@@ -152,21 +155,25 @@ def _display_frame(params):
 
 
 def _build_display_glass(frame):
+    # Recess the glass front behind the inner bezel so it is not coplanar
+    # with the cyan active area inside the 41.40 x 31.20 mm window.
     local = cad_utils.make_box_xy_centered(
         frame["glass_w"],
         frame["glass_h"],
         frame["glass_t"],
-        z0=-frame["glass_t"],
+        z0=-(frame["glass_t"] + _GLASS_FRONT_RECESS),
     )
     return _placed(local, frame["inner_center"], frame["normal"], frame["u_axis"])
 
 
 def _build_display_active(frame):
+    # Active face sits from +0.02 to -0.06 mm along DISPLAY_NORMAL, inside
+    # the bezel cutout and 0.08 mm proud of the recessed glass front.
     local = cad_utils.make_box_xy_centered(
         frame["active_w"],
         frame["active_h"],
         _ACTIVE_FACE_T,
-        z0=-_ACTIVE_FACE_T,
+        z0=_ACTIVE_BACK_Z,
     )
     return _placed(local, frame["inner_center"], frame["normal"], frame["u_axis"])
 
