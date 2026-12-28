@@ -517,7 +517,9 @@ def _slider_housing(slider: Dict, wall: float, outer_h: float, print_tol: float)
     slot_w = float(slider["slot_w"])
     pocket_l = float(slider["body_l"]) + 2.0 * float(print_tol)
     pocket_w = float(slider["body_w"]) + 2.0 * float(print_tol)
-    housing_h = 4.10
+    # 4.50 mm pocket leaves room for a retention lip fully under the 3.80 mm
+    # SS12D00G3 body, with a 0.25 mm gap below the switch bottom.
+    housing_h = 4.50
     z_top = float(outer_h) - float(wall) + _FUSE_OVERLAP
     z_bot = float(outer_h) - float(wall) - housing_h
     outer_l = pocket_l + 2.0 * _RAIL_T
@@ -535,12 +537,13 @@ def _slider_housing(slider: Dict, wall: float, outer_h: float, print_tol: float)
         FreeCAD.Vector(x - 0.5 * pocket_l, y - 0.5 * pocket_w, z_bot - 0.40),
     )
     housing = safe_cut(body, void)
-    # Glue / retention tab on the -Y inner wall.
+    # Retention lip on the -Y inner wall, entirely below the switch body.
+    lip_h = 0.45
     tab = Part.makeBox(
         3.20,
         0.90,
-        1.20,
-        FreeCAD.Vector(x - 1.60, y - 0.5 * pocket_w - 0.05, z_bot + 0.40),
+        lip_h,
+        FreeCAD.Vector(x - 1.60, y - 0.5 * pocket_w - 0.05, z_bot),
     )
     housing = safe_fuse([housing, tab])
 
@@ -747,6 +750,8 @@ def build_main_shell(params=PARAMS) -> Part.Shape:
 
     shell = _refine_solid(safe_cut(shell, cutters), "cut_openings")
     shell = _as_single_solid(shell, "final_shell")
+    # Final planar trim after fuses/fillets so the print face sits on Z = BASE_T.
+    shell = _cut_below_z(shell, base_t, outer_w, outer_d)
 
     # Keep diagnostics available to the self-test without changing the return type.
     shell = shell.copy()
