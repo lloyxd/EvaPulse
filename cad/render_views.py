@@ -247,6 +247,35 @@ def _camera_basis(camera_dir: Vec3, up: Vec3) -> Tuple[Vec3, Vec3, Vec3]:
     return view_from_scene, true_up, look
 
 
+def _studio_lights(view_from_scene: Vec3, true_up: Vec3, look: Vec3) -> List[Tuple[Vec3, float, Color]]:
+    """Camera-relative studio rig: overhead key, headlight fill, and rim.
+
+    Coin directional ``direction`` is the ray travel vector (light toward scene).
+    The headlight therefore follows ``look`` / ``-camera_dir`` so every viewing
+    angle, including the rear wall, receives a gentle fill.
+    """
+    right = _normalize(_cross(look, true_up), (1.0, 0.0, 0.0))
+    key_dir = _normalize(
+        _add(_mul(true_up, -0.92), _add(_mul(look, 0.22), _mul(right, -0.18))),
+        (0.12, 0.08, -1.0),
+    )
+    head_dir = _normalize(look, (0.0, 1.0, 0.0))
+    rim_dir = _normalize(
+        _add(_mul(view_from_scene, 0.42), _add(_mul(true_up, -0.78), _mul(right, 0.38))),
+        (0.0, 0.0, -1.0),
+    )
+    side_dir = _normalize(
+        _add(_mul(look, 0.28), _add(_mul(right, 0.86), _mul(true_up, -0.32))),
+        (1.0, 0.0, -0.2),
+    )
+    return [
+        (key_dir, 0.66, (1.00, 0.99, 0.96)),
+        (head_dir, 0.38, (0.93, 0.96, 1.00)),
+        (rim_dir, 0.30, (1.00, 0.98, 0.94)),
+        (side_dir, 0.20, (0.88, 0.91, 0.98)),
+    ]
+
+
 def _load_font(size: int):
     from PIL import ImageFont
 
@@ -339,10 +368,10 @@ def _add_coin_mesh(coin, parent, item: RenderItem, linear_deflection: float) -> 
     sep = coin.SoSeparator()
     material = coin.SoMaterial()
     material.diffuseColor.setValue(color[0], color[1], color[2])
-    material.ambientColor.setValue(color[0] * 0.28, color[1] * 0.28, color[2] * 0.28)
-    material.specularColor.setValue(0.32, 0.33, 0.35)
+    material.ambientColor.setValue(color[0] * 0.32, color[1] * 0.32, color[2] * 0.32)
+    material.specularColor.setValue(0.28, 0.29, 0.31)
     material.emissiveColor.setValue(0.0, 0.0, 0.0)
-    material.shininess = 0.42
+    material.shininess = 0.36
     material.transparency = transparency
     sep.addChild(material)
 
@@ -404,8 +433,13 @@ def _render_scene_coin(
     light_model.model = coin.SoLightModel.PHONG
     root.addChild(light_model)
 
+    environment = coin.SoEnvironment()
+    environment.ambientIntensity = 0.18
+    environment.ambientColor.setValue(0.90, 0.93, 0.97)
+    root.addChild(environment)
+
     center, _extent, _min_corner, diagonal = _scene_bbox(items)
-    view_from_scene, true_up, _look = _camera_basis(camera_dir, up)
+    view_from_scene, true_up, look = _camera_basis(camera_dir, up)
     distance = max(40.0, diagonal * 2.15)
     position = _add(center, _mul(view_from_scene, distance))
 
@@ -422,17 +456,12 @@ def _render_scene_coin(
     camera.farDistance = distance + diagonal * 2.4
     root.addChild(camera)
 
-    key = coin.SoDirectionalLight()
-    key.direction.setValue(-0.42, 0.38, -0.82)
-    key.intensity = 0.92
-    key.color.setValue(1.0, 0.99, 0.97)
-    root.addChild(key)
-
-    fill = coin.SoDirectionalLight()
-    fill.direction.setValue(0.62, -0.28, -0.38)
-    fill.intensity = 0.38
-    fill.color.setValue(0.86, 0.90, 1.0)
-    root.addChild(fill)
+    for direction, intensity, light_color in _studio_lights(view_from_scene, true_up, look):
+        light = coin.SoDirectionalLight()
+        light.direction.setValue(direction[0], direction[1], direction[2])
+        light.intensity = float(intensity)
+        light.color.setValue(light_color[0], light_color[1], light_color[2])
+        root.addChild(light)
 
     opaque = [item for item in items if _as_transparency(item["transparency"]) <= 0.01]
     translucent = [item for item in items if _as_transparency(item["transparency"]) > 0.01]
@@ -461,13 +490,13 @@ def _render_scene_coin(
 
 
 def _shade_face(normal: Vec3, color: Color, camera_dir: Vec3) -> Color:
-    key = _normalize((-0.42, 0.38, 0.82))
-    fill = _normalize((0.62, -0.28, 0.38))
-    view = _normalize(camera_dir, (1.0, -1.0, 0.8))
-    ndot_key = max(0.0, _dot(normal, key))
-    ndot_fill = max(0.0, _dot(normal, fill))
-    ndot_view = max(0.0, _dot(normal, view))
-    intensity = 0.28 + 0.62 * ndot_key + 0.22 * ndot_fill + 0.08 * ndot_view
+    view_from_scene, true_up, look = _camera_basis(camera_dir, _DEFAULT_UP)
+    intensity = 0.30
+    for direction, light_intensity, _light_color in _studio_lights(view_from_scene, true_up, look):
+        # Matplotlib shading uses the direction toward the light.
+        to_light = _mul(direction, -1.0)
+        intensity += float(light_intensity) * max(0.0, _dot(normal, to_light))
+    intensity += 0.10 * max(0.0, _dot(normal, view_from_scene))
     intensity = min(1.0, intensity)
     return (
         min(1.0, color[0] * intensity),
@@ -893,7 +922,7 @@ def render_all_views(shell, base_tray, controls, components, output_dir) -> Dict
         (
             "preview_cutaway_side.png",
             cutaway,
-            (-1.20, -0.42, 0.38),
+            (-1.48, 0.06, 0.42),
             "Mid-plane cutaway",
             "Cutaway Side",
         ),
