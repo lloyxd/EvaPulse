@@ -1,0 +1,1099 @@
+{
+  "project": "EvaPulse",
+  "units": {
+    "length": "mm",
+    "volume": "mm^3",
+    "mass": "g"
+  },
+  "pla_density_g_cm3": 1.24,
+  "interference_tolerance_mm3": 0.05,
+  "params_ok": true,
+  "param_errors": [],
+  "printed_parts": [
+    {
+      "name": "main_shell",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 73721.54927925172,
+      "print_weight_g_pla_1_24": 91.41472110627213,
+      "bbox_mm": {
+        "xmin": -44.99999999999999,
+        "ymin": 0.7502577388071439,
+        "zmin": 2.1529523872436984,
+        "xmax": 45.0,
+        "ymax": 95.77082562798313,
+        "zmax": 80.77563488820307,
+        "xlen": 90.0,
+        "ylen": 95.02056788917598,
+        "zlen": 78.62268250095937
+      }
+    },
+    {
+      "name": "base_tray",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 26334.24537311188,
+      "print_weight_g_pla_1_24": 32.654464262658735,
+      "bbox_mm": {
+        "xmin": -44.99999999999999,
+        "ymin": 0.0,
+        "zmin": 0.0,
+        "xmax": 45.0,
+        "ymax": 95.77082562798313,
+        "zmax": 9.0,
+        "xlen": 90.0,
+        "ylen": 95.77082562798313,
+        "zlen": 9.0
+      }
+    },
+    {
+      "name": "button_cap_1",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 97.8415213178413,
+      "print_weight_g_pla_1_24": 0.1213234864341232,
+      "bbox_mm": {
+        "xmin": -26.4,
+        "ymin": 73.37082562798312,
+        "zmin": 80.17563488820277,
+        "xmax": -17.6,
+        "ymax": 82.17082562798313,
+        "zmax": 82.57563488820276,
+        "xlen": 8.799999999999997,
+        "ylen": 8.800000000000011,
+        "zlen": 2.3999999999999915
+      }
+    },
+    {
+      "name": "button_cap_2",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 97.84152131784117,
+      "print_weight_g_pla_1_24": 0.12132348643412305,
+      "bbox_mm": {
+        "xmin": -14.4,
+        "ymin": 73.37082562798312,
+        "zmin": 80.17563488820277,
+        "xmax": -5.6,
+        "ymax": 82.17082562798313,
+        "zmax": 82.57563488820276,
+        "xlen": 8.8,
+        "ylen": 8.800000000000011,
+        "zlen": 2.3999999999999915
+      }
+    },
+    {
+      "name": "button_cap_3",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 97.8415213178413,
+      "print_weight_g_pla_1_24": 0.1213234864341232,
+      "bbox_mm": {
+        "xmin": -2.4000000000000004,
+        "ymin": 73.37082562798312,
+        "zmin": 80.17563488820277,
+        "xmax": 6.4,
+        "ymax": 82.17082562798313,
+        "zmax": 82.57563488820276,
+        "xlen": 8.8,
+        "ylen": 8.800000000000011,
+        "zlen": 2.3999999999999915
+      }
+    },
+    {
+      "name": "slider_knob",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 75.6531360527015,
+      "print_weight_g_pla_1_24": 0.09380988870534986,
+      "bbox_mm": {
+        "xmin": 16.0,
+        "ymin": 75.57082562798313,
+        "zmin": 81.02563488820276,
+        "xmax": 24.0,
+        "ymax": 79.97082562798313,
+        "zmax": 83.75563488820276,
+        "xlen": 8.0,
+        "ylen": 4.400000000000006,
+        "zlen": 2.730000000000004
+      }
+    }
+  ],
+  "printable_controls": [
+    {
+      "name": "button_cap",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 97.84152131784128,
+      "print_weight_g_pla_1_24": 0.12132348643412319,
+      "bbox_mm": {
+        "xmin": -4.399999999999999,
+        "ymin": -4.398632400803592,
+        "zmin": 0.0,
+        "xmax": 4.399999999999999,
+        "ymax": 4.398632400803592,
+        "zmax": 2.3999999999999915,
+        "xlen": 8.799999999999997,
+        "ylen": 8.797264801607184,
+        "zlen": 2.3999999999999915
+      }
+    },
+    {
+      "name": "slider_knob",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 75.65313605270154,
+      "print_weight_g_pla_1_24": 0.09380988870534991,
+      "bbox_mm": {
+        "xmin": -4.0,
+        "ymin": -2.1999999999999886,
+        "zmin": 0.0,
+        "xmax": 4.0,
+        "ymax": 2.1999999999999886,
+        "zmax": 2.730000000000004,
+        "xlen": 8.0,
+        "ylen": 4.399999999999977,
+        "zlen": 2.730000000000004
+      }
+    }
+  ],
+  "hardware": [
+    {
+      "name": "display_glass",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 3473.148,
+      "print_weight_g_pla_1_24": 4.30670352,
+      "bbox_mm": {
+        "xmin": -23.9,
+        "ymin": 4.88672227016556,
+        "zmin": 8.189265669336468,
+        "xmax": 23.9,
+        "ymax": 15.870305465919822,
+        "zmax": 42.15381925365352,
+        "xlen": 47.8,
+        "ylen": 10.983583195754262,
+        "zlen": 33.96455358431706
+      },
+      "color": [
+        0.1,
+        0.11,
+        0.13
+      ],
+      "transparency": 0,
+      "category": "display"
+    },
+    {
+      "name": "display_active",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 99.87840000000003,
+      "print_weight_g_pla_1_24": 0.12384921600000004,
+      "bbox_mm": {
+        "xmin": -20.4,
+        "ymin": 5.327086294267476,
+        "zmin": 10.664637316629898,
+        "xmax": 20.4,
+        "ymax": 13.324223140507737,
+        "zmax": 40.24267312468359,
+        "xlen": 40.8,
+        "ylen": 7.997136846240261,
+        "zlen": 29.57803580805369
+      },
+      "color": [
+        0.12,
+        0.72,
+        0.85
+      ],
+      "transparency": 0,
+      "category": "display"
+    },
+    {
+      "name": "display_pcb",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 3660.4800000000005,
+      "print_weight_g_pla_1_24": 4.5389952000000005,
+      "bbox_mm": {
+        "xmin": -29.1,
+        "ymin": 6.520746197161983,
+        "zmin": 6.534980765702798,
+        "xmax": 32.4,
+        "ymax": 17.694295997038264,
+        "zmax": 42.881531975820174,
+        "xlen": 61.5,
+        "ylen": 11.17354979987628,
+        "zlen": 36.346551210117376
+      },
+      "color": [
+        0.06,
+        0.24,
+        0.52
+      ],
+      "transparency": 0,
+      "category": "display"
+    },
+    {
+      "name": "display_header",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 148.69279999999992,
+      "print_weight_g_pla_1_24": 0.18437907199999992,
+      "bbox_mm": {
+        "xmin": 28.59,
+        "ymin": 10.250660259889766,
+        "zmin": 13.405062391185723,
+        "xmax": 31.13,
+        "ymax": 23.474354686982675,
+        "zmax": 34.3150075297764,
+        "xlen": 2.539999999999999,
+        "ylen": 13.223694427092909,
+        "zlen": 20.90994513859068
+      },
+      "color": [
+        0.8,
+        0.66,
+        0.2
+      ],
+      "transparency": 0,
+      "category": "display"
+    },
+    {
+      "name": "esp32_pcb",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 2549.7536,
+      "print_weight_g_pla_1_24": 3.161694464,
+      "bbox_mm": {
+        "xmin": -12.7,
+        "ymin": 30.230825627983112,
+        "zmin": 6.8,
+        "xmax": 12.7,
+        "ymax": 92.97082562798312,
+        "zmax": 8.4,
+        "xlen": 25.4,
+        "ylen": 62.74000000000001,
+        "zlen": 1.6000000000000005
+      },
+      "color": [
+        0.12,
+        0.13,
+        0.15
+      ],
+      "transparency": 0,
+      "category": "esp32"
+    },
+    {
+      "name": "esp32_shield",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 1036.8000000000002,
+      "print_weight_g_pla_1_24": 1.285632,
+      "bbox_mm": {
+        "xmin": -9.0,
+        "ymin": 36.91582562798312,
+        "zmin": 8.4,
+        "xmax": 9.0,
+        "ymax": 54.91582562798312,
+        "zmax": 11.600000000000001,
+        "xlen": 18.0,
+        "ylen": 18.0,
+        "zlen": 3.200000000000001
+      },
+      "color": [
+        0.76,
+        0.78,
+        0.8
+      ],
+      "transparency": 0,
+      "category": "esp32"
+    },
+    {
+      "name": "esp32_usbc",
+      "valid": true,
+      "solids": 2,
+      "volume_mm3": 410.44478999097316,
+      "print_weight_g_pla_1_24": 0.5089515395888067,
+      "bbox_mm": {
+        "xmin": -10.0,
+        "ymin": 87.73082562798312,
+        "zmin": 8.4,
+        "xmax": 10.0,
+        "ymax": 95.23082562798312,
+        "zmax": 11.700000000000003,
+        "xlen": 20.0,
+        "ylen": 7.5,
+        "zlen": 3.3000000000000025
+      },
+      "color": [
+        0.78,
+        0.8,
+        0.82
+      ],
+      "transparency": 0,
+      "category": "esp32"
+    },
+    {
+      "name": "esp32_headers",
+      "valid": true,
+      "solids": 2,
+      "volume_mm3": 3122.5743999999986,
+      "print_weight_g_pla_1_24": 3.871992255999998,
+      "bbox_mm": {
+        "xmin": -12.7,
+        "ymin": 33.660825627983115,
+        "zmin": 8.4,
+        "xmax": 12.7,
+        "ymax": 89.54082562798311,
+        "zmax": 19.4,
+        "xlen": 25.4,
+        "ylen": 55.879999999999995,
+        "zlen": 10.999999999999998
+      },
+      "color": [
+        0.22,
+        0.22,
+        0.24
+      ],
+      "transparency": 0,
+      "category": "esp32"
+    },
+    {
+      "name": "speaker",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 4669.279347860429,
+      "print_weight_g_pla_1_24": 5.789906391346932,
+      "bbox_mm": {
+        "xmin": -20.0,
+        "ymin": 21.184371342790797,
+        "zmin": 52.13801784615384,
+        "xmax": 20.0,
+        "ymax": 56.166133717514235,
+        "zmax": 75.0308846077949,
+        "xlen": 40.0,
+        "ylen": 34.98176237472344,
+        "zlen": 22.89286676164106
+      },
+      "color": [
+        0.24,
+        0.26,
+        0.29
+      ],
+      "transparency": 0,
+      "category": "speaker"
+    },
+    {
+      "name": "slider",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 158.52399999999977,
+      "print_weight_g_pla_1_24": 0.19656975999999973,
+      "bbox_mm": {
+        "xmin": 15.7,
+        "ymin": 75.62082562798312,
+        "zmin": 74.57563488820276,
+        "xmax": 24.299999999999997,
+        "ymax": 79.92082562798312,
+        "zmax": 82.87563488820275,
+        "xlen": 8.599999999999998,
+        "ylen": 4.299999999999997,
+        "zlen": 8.299999999999997
+      },
+      "color": [
+        0.35,
+        0.35,
+        0.38
+      ],
+      "transparency": 0,
+      "category": "slider"
+    },
+    {
+      "name": "amp_bay",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 1388.4,
+      "print_weight_g_pla_1_24": 1.721616,
+      "bbox_mm": {
+        "xmin": -32.4,
+        "ymin": 51.85082562798311,
+        "zmin": 2.8,
+        "xmax": -14.599999999999998,
+        "ymax": 71.35082562798311,
+        "zmax": 6.8,
+        "xlen": 17.8,
+        "ylen": 19.5,
+        "zlen": 4.0
+      },
+      "color": [
+        0.15,
+        0.65,
+        0.35
+      ],
+      "transparency": 60,
+      "category": "amp_bay"
+    },
+    {
+      "name": "btn_1",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -25.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": -19.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      },
+      "color": [
+        0.3,
+        0.3,
+        0.32
+      ],
+      "transparency": 0,
+      "category": "button"
+    },
+    {
+      "name": "btn_2",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -13.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": -7.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      },
+      "color": [
+        0.3,
+        0.3,
+        0.32
+      ],
+      "transparency": 0,
+      "category": "button"
+    },
+    {
+      "name": "btn_3",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -1.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": 5.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      },
+      "color": [
+        0.3,
+        0.3,
+        0.32
+      ],
+      "transparency": 0,
+      "category": "button"
+    }
+  ],
+  "collision_solids": [
+    {
+      "name": "display",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 7282.966400000002,
+      "print_weight_g_pla_1_24": 9.030878336000002,
+      "bbox_mm": {
+        "xmin": -29.1,
+        "ymin": 4.88672227016556,
+        "zmin": 6.534980765702798,
+        "xmax": 32.4,
+        "ymax": 23.474354686982675,
+        "zmax": 42.881531975820174,
+        "xlen": 61.5,
+        "ylen": 18.587632416817115,
+        "zlen": 36.346551210117376
+      }
+    },
+    {
+      "name": "esp32",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 7119.5727899909725,
+      "print_weight_g_pla_1_24": 8.828270259588807,
+      "bbox_mm": {
+        "xmin": -12.7,
+        "ymin": 30.230825627983112,
+        "zmin": 6.8,
+        "xmax": 12.7,
+        "ymax": 95.23082562798312,
+        "zmax": 19.4,
+        "xlen": 25.4,
+        "ylen": 65.00000000000001,
+        "zlen": 12.599999999999998
+      }
+    },
+    {
+      "name": "speaker",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 4669.279347860429,
+      "print_weight_g_pla_1_24": 5.789906391346932,
+      "bbox_mm": {
+        "xmin": -20.0,
+        "ymin": 21.184371342790797,
+        "zmin": 52.13801784615384,
+        "xmax": 20.0,
+        "ymax": 56.166133717514235,
+        "zmax": 75.0308846077949,
+        "xlen": 40.0,
+        "ylen": 34.98176237472344,
+        "zlen": 22.89286676164106
+      }
+    },
+    {
+      "name": "slider",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 158.52399999999977,
+      "print_weight_g_pla_1_24": 0.19656975999999973,
+      "bbox_mm": {
+        "xmin": 15.7,
+        "ymin": 75.62082562798312,
+        "zmin": 74.57563488820276,
+        "xmax": 24.299999999999997,
+        "ymax": 79.92082562798312,
+        "zmax": 82.87563488820275,
+        "xlen": 8.599999999999998,
+        "ylen": 4.299999999999997,
+        "zlen": 8.299999999999997
+      }
+    },
+    {
+      "name": "amp_bay",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 1388.4,
+      "print_weight_g_pla_1_24": 1.721616,
+      "bbox_mm": {
+        "xmin": -32.4,
+        "ymin": 51.85082562798311,
+        "zmin": 2.8,
+        "xmax": -14.599999999999998,
+        "ymax": 71.35082562798311,
+        "zmax": 6.8,
+        "xlen": 17.8,
+        "ylen": 19.5,
+        "zlen": 4.0
+      }
+    },
+    {
+      "name": "btn_1",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -25.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": -19.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      }
+    },
+    {
+      "name": "btn_2",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -13.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": -7.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      }
+    },
+    {
+      "name": "btn_3",
+      "valid": true,
+      "solids": 1,
+      "volume_mm3": 171.15591675275178,
+      "print_weight_g_pla_1_24": 0.2122333367734122,
+      "bbox_mm": {
+        "xmin": -1.0,
+        "ymin": 74.77082562798313,
+        "zmin": 74.07563488820276,
+        "xmax": 5.0,
+        "ymax": 80.77082562798313,
+        "zmax": 80.07563488820276,
+        "xlen": 6.0,
+        "ylen": 6.0,
+        "zlen": 6.0
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "main_shell solid",
+      "result": "PASS",
+      "detail": "valid=True volume=73721.549 mm^3 solids=1",
+      "volume_mm3": 73721.54927925172
+    },
+    {
+      "name": "base_tray solid",
+      "result": "PASS",
+      "detail": "valid=True volume=26334.245 mm^3 solids=1",
+      "volume_mm3": 26334.24537311188
+    },
+    {
+      "name": "button_cap_1 solid",
+      "result": "PASS",
+      "detail": "valid=True volume=97.842 mm^3 solids=1",
+      "volume_mm3": 97.8415213178413
+    },
+    {
+      "name": "button_cap_2 solid",
+      "result": "PASS",
+      "detail": "valid=True volume=97.842 mm^3 solids=1",
+      "volume_mm3": 97.84152131784117
+    },
+    {
+      "name": "button_cap_3 solid",
+      "result": "PASS",
+      "detail": "valid=True volume=97.842 mm^3 solids=1",
+      "volume_mm3": 97.8415213178413
+    },
+    {
+      "name": "slider_knob solid",
+      "result": "PASS",
+      "detail": "valid=True volume=75.653 mm^3 solids=1",
+      "volume_mm3": 75.6531360527015
+    },
+    {
+      "name": "main_shell vs base_tray",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "main_shell vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "base_tray vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs display",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs esp32",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs speaker",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs slider",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs amp_bay",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs btn_1",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs btn_2",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs btn_3",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_1 vs main_shell",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_2 vs main_shell",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "button_cap_3 vs main_shell",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    },
+    {
+      "name": "slider_knob vs main_shell",
+      "result": "PASS",
+      "detail": "interference=0.0000 mm^3 tol=0.05",
+      "volume_mm3": 0.0
+    }
+  ],
+  "interference_matrix": [
+    {
+      "printed": "main_shell",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    },
+    {
+      "printed": "base_tray",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    },
+    {
+      "printed": "button_cap_1",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    },
+    {
+      "printed": "button_cap_2",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    },
+    {
+      "printed": "button_cap_3",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    },
+    {
+      "printed": "slider_knob",
+      "against": {
+        "display": 0.0,
+        "esp32": 0.0,
+        "speaker": 0.0,
+        "slider": 0.0,
+        "amp_bay": 0.0,
+        "btn_1": 0.0,
+        "btn_2": 0.0,
+        "btn_3": 0.0
+      }
+    }
+  ],
+  "summary": {
+    "passed": 59,
+    "failed": 0,
+    "total": 59
+  }
+}
