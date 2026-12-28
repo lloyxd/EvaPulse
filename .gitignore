@@ -21,6 +21,7 @@ build/
 *.map
 *.o
 *.d
+*.FCBak
 __pycache__/
 *.pyc
 .venv/
