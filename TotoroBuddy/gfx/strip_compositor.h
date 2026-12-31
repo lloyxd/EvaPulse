@@ -39,6 +39,7 @@ struct SpriteCatalog {
   const PackedAnimDesc *anims;  // [CHAR_COUNT][ANIM_SLOT_COUNT]
   PackedCharDesc chars[CHAR_COUNT];
   const uint16_t *paletteTable;  // global BIG-ENDIAN RGB565 palettes
+  uint32_t rleBlobSize;          // 0 = unbounded walk (legacy / host tests)
 
   const PackedCharDesc &charDesc(CharId id) const {
     if (id >= CHAR_COUNT) id = CHAR_BIG;
@@ -80,6 +81,7 @@ class StripCompositor {
 public:
   static constexpr int16_t STRIP_H = 16;
   static constexpr int STRIP_COUNT = (SCREEN_H + STRIP_H - 1) / STRIP_H;
+  using MidFrameHook = void (*)(void *);
 
   StripCompositor()
       : shakeOffX_(0.0f),
@@ -88,8 +90,15 @@ public:
         shakeVelY_(0.0f),
         groundProps_(nullptr),
         emotionBubbles_(nullptr),
-        transitionFx_(nullptr) {
+        transitionFx_(nullptr),
+        midFrameHook_(nullptr),
+        midFrameCtx_(nullptr) {
     dirtyTracker_.setEnabled(true);
+  }
+
+  void setMidFrameHook(MidFrameHook fn, void *ctx = nullptr) {
+    midFrameHook_ = fn;
+    midFrameCtx_ = ctx;
   }
 
   void attachWorldLayers(const GroundProps *props = nullptr,
@@ -203,7 +212,7 @@ public:
         blitRleSpriteToStrip(dst, stripY, stripH, stripW, catalog->rleBlob, *frame,
                              catalog->charDesc(a.id), pal, a.x + shakeOffX_,
                              a.y + shakeOffY_, catalog->facingLeft(a), a.squash_y,
-                             a.visual_off_y, a.alpha_mode);
+                             a.visual_off_y, a.alpha_mode, catalog->rleBlobSize);
       }
     }
 
@@ -284,6 +293,7 @@ public:
         renderSingleStrip(buf, y, h, sceneBg, particles, hud, actors, actorCount,
                           catalog);
         pushStripIfDirty(display, frameOpen, s, y, h, buf);
+        if (s == 7) runMidFrameHook(display, frameOpen);
       }
       if (frameOpen) display.endFrame();
       return;
@@ -292,23 +302,47 @@ public:
     pipelineSceneBg_ = &sceneBg;
     pipelineParticles_ = &particles;
     pipelineHud_ = &hud;
-    pipelineActors_ = actors;
-    pipelineActorCount_ = actorCount;
     pipelineCatalog_ = catalog;
+    pipelineActorCount_ = 0;
+    if (actors && actorCount > 0) {
+      int n = actorCount;
+      if (n > CHAR_COUNT) n = CHAR_COUNT;
+      memcpy(pipelineActors_, actors, (size_t)n * sizeof(ActorRenderState));
+      pipelineActorCount_ = n;
+    }
 
     bool frameOpen = false;
+    bool pipelineLive = true;
     requestPipelineStrip(0);
     for (int s = 0; s < STRIP_COUNT; ++s) {
-      xSemaphoreTake(stripReadySem_, portMAX_DELAY);
       const int16_t y = (int16_t)(s * STRIP_H);
       int16_t h = STRIP_H;
       if (y + h > SCREEN_H) h = (int16_t)(SCREEN_H - y);
-      // Core 0 composites the next ping-pong slot while Core 1 streams this one.
-      if (s + 1 < STRIP_COUNT) requestPipelineStrip(s + 1);
+      uint16_t *buf = stripBuf_[s & 1];
+      if (pipelineLive) {
+        if (xSemaphoreTake(stripReadySem_, pdMS_TO_TICKS(40)) != pdTRUE) {
+          pipelineLive = false;
+        }
+      }
+      if (!pipelineLive) {
+        // Core 0 missed the 40 ms deadline: composite on Core 1 so the
+        // display path cannot deadlock inside loop().
+        renderSingleStrip(buf, y, h, sceneBg, particles, hud, actors, actorCount,
+                          catalog);
+      } else if (s + 1 < STRIP_COUNT) {
+        // Core 0 composites the next ping-pong slot while Core 1 streams this one.
+        requestPipelineStrip(s + 1);
+      }
       // Hash on Core 1 immediately before SPI so the tracker never races Core 0.
-      pushStripIfDirty(display, frameOpen, s, y, h, stripBuf_[s & 1]);
+      pushStripIfDirty(display, frameOpen, s, y, h, buf);
+      if (s == 7) runMidFrameHook(display, frameOpen);
     }
     if (frameOpen) display.endFrame();
+    if (!pipelineLive) {
+      if (xSemaphoreTake(stripReadySem_, pdMS_TO_TICKS(40)) != pdTRUE) {
+        asyncPipeline_ = false;
+      }
+    }
   }
 #endif
 
@@ -322,6 +356,8 @@ private:
   const EmotionBubbles *emotionBubbles_;
   const TransitionFx *transitionFx_;
   DirtyStripTracker dirtyTracker_;
+  MidFrameHook midFrameHook_;
+  void *midFrameCtx_;
 
 #ifdef ARDUINO
   bool asyncPipeline_ = false;
@@ -331,7 +367,7 @@ private:
   const SceneBackground *pipelineSceneBg_ = nullptr;
   const ParticleSystem *pipelineParticles_ = nullptr;
   const HudOverlay *pipelineHud_ = nullptr;
-  const ActorRenderState *pipelineActors_ = nullptr;
+  ActorRenderState pipelineActors_[CHAR_COUNT]{};
   int pipelineActorCount_ = 0;
   const SpriteCatalog *pipelineCatalog_ = nullptr;
   int16_t pipelineStripY_ = 0;
@@ -348,6 +384,15 @@ private:
       frameOpen = true;
     }
     display.pushStrip(y, h, buf);
+  }
+
+  void runMidFrameHook(DisplayDriver &display, bool &frameOpen) {
+    if (!midFrameHook_) return;
+    if (frameOpen) {
+      display.endFrame();
+      frameOpen = false;
+    }
+    midFrameHook_(midFrameCtx_);
   }
 
   void requestPipelineStrip(int s) {
