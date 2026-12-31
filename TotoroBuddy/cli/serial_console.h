@@ -12,6 +12,7 @@
 #include "../motion/axis_orientations.h"
 #include "../motion/motion_profiles.h"
 
+#include <cmath>
 #include <ctype.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -103,9 +104,12 @@ inline bool parseInt32(const char *s, int32_t &out) {
 
 inline bool parseFloat(const char *s, float &out) {
   if (!s || !*s) return false;
+  // strtof skips leading whitespace; reject it so the token is a clean number.
+  if (isspace((unsigned char)*s)) return false;
   char *end = nullptr;
   const float v = strtof(s, &end);
   if (end == s || (end && *end != '\0')) return false;
+  if (!std::isfinite(v)) return false;
   out = v;
   return true;
 }
@@ -517,7 +521,9 @@ inline bool dispatchLine(const char *line, const ConsoleCallbacks &cb) {
   if (eq(cmd, "spi")) {
     if (n != 2) return false;
     float mhz = 0.0f;
-    if (!parseFloat(tokens[1], mhz) || mhz <= 0.0f) return false;
+    if (!parseFloat(tokens[1], mhz) || !std::isfinite(mhz) || mhz <= 0.0f) {
+      return false;
+    }
     if (cb.onSpiMhz) cb.onSpiMhz(cb.ctx, mhz);
     return true;
   }
