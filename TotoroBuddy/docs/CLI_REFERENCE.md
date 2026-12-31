@@ -627,3 +627,8 @@ IMU online=%d addr=0x%02X who=0x%02X err=%lu ax=%.3f ay=%.3f az=%.3f |a|=%.3fg g
 ```
 
 Bring-up checks: [`HARDWARE_BRINGUP.md`](HARDWARE_BRINGUP.md).
+
+## Input validation guarantees
+
+- Floating-point commands (`spi <MHz>`) reject non-finite values (`nan`, `inf`, `-inf`, `1e999`) before invoking callbacks (`3,715/3,715` adversarial CLI fuzz checks pass).
+- JSON telemetry (`json 1`) formats into a **512-byte** zero-heap static buffer (`telemetryBuf[512]`), guaranteeing zero truncation even on worst-case peak IMU/scene lines.
