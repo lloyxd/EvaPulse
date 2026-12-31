@@ -104,15 +104,18 @@ inline uint16_t *stripPixelPtr(uint16_t *stripBuf, int16_t stripY, int16_t strip
 }
 
 // Decode one packed RLE row into destX mapping. srcX walks 0 .. bbox_w-1.
+// blobEnd == nullptr keeps the historical unbounded walk (blobSize == 0).
 inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
                               int16_t stripW, const uint8_t *row,
                               uint8_t bboxW, const uint16_t *paletteBE,
                               uint8_t paletteLen, int16_t destY,
                               int16_t originX, uint8_t bboxX, uint8_t frameW,
-                              bool facingLeft, uint8_t alphaMode) {
+                              bool facingLeft, uint8_t alphaMode,
+                              const uint8_t *blobEnd = nullptr) {
   if (!row || !stripBuf || !paletteBE || bboxW == 0) return;
   if (destY < stripY || destY >= (int16_t)(stripY + stripH)) return;
   if (destY < 0 || destY >= SCREEN_H) return;
+  if (blobEnd && row >= blobEnd) return;
 
   uint16_t *rowOut = &stripBuf[(int)(destY - stripY) * (int)stripW];
   int srcX = 0;
@@ -120,6 +123,7 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
   const int guardMax = (int)bboxW * 4 + 8;
 
   while (srcX < (int)bboxW && guard++ < guardMax) {
+    if (blobEnd && row >= blobEnd) break;
     const uint8_t op = *row++;
     if (op == 0x00) break;
 
@@ -130,6 +134,7 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
 
     if (op <= 0xBF) {
       const int count = (int)(op - 0x80) + 1;
+      if (blobEnd && row >= blobEnd) break;
       const uint8_t colorIdx = *row++;
       if (colorIdx != 0 && colorIdx < paletteLen) {
         const uint16_t color = paletteBE[colorIdx];
@@ -175,6 +180,7 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
     // 0xC0..0xFF literal run
     const int count = (int)(op - 0xC0) + 1;
     for (int i = 0; i < count && srcX < (int)bboxW; ++i, ++srcX) {
+      if (blobEnd && row >= blobEnd) return;
       const uint8_t colorIdx = *row++;
       if (colorIdx == 0 || colorIdx >= paletteLen) continue;
       const int canonX = (int)bboxX + srcX;
@@ -194,11 +200,22 @@ inline void blitRleSpriteToStrip(uint16_t *stripBuf, int16_t stripY, int16_t str
                                  const PackedCharDesc &charDesc,
                                  const uint16_t *paletteBE, float footX,
                                  float footY, bool facingLeft, float squashY,
-                                 float visualOffY, uint8_t alphaMode) {
+                                 float visualOffY, uint8_t alphaMode,
+                                 uint32_t blobSize = 0) {
   if (!stripBuf || !blob || !paletteBE) return;
   if (stripH <= 0 || stripW <= 0) return;
   if (frame.bbox_w == 0 || frame.bbox_h == 0) return;
   if (charDesc.frame_w == 0 || charDesc.frame_h == 0) return;
+
+  const uint8_t *blobEnd = nullptr;
+  if (blobSize > 0) {
+    const uint32_t tableBytes = (uint32_t)frame.bbox_h * 2u;
+    const uint32_t tableOff = frame.data_offset + (uint32_t)frame.row_table_off;
+    if (tableOff < frame.data_offset) return;
+    if (tableOff + tableBytes < tableOff) return;
+    if (frame.data_offset + frame.row_table_off + tableBytes > blobSize) return;
+    blobEnd = blob + blobSize;
+  }
 
   if (squashY < 0.15f) squashY = 0.15f;
   if (squashY > 2.50f) squashY = 2.50f;
@@ -236,10 +253,16 @@ inline void blitRleSpriteToStrip(uint16_t *stripBuf, int16_t stripY, int16_t str
     if (srcRow < 0 || srcRow >= (int)frame.bbox_h) continue;
 
     const uint16_t rowOff = readU16LE(rowTable + (size_t)srcRow * 2u);
+    if (blobSize > 0) {
+      if ((uint32_t)rowOff >= blobSize) continue;
+      if (frame.data_offset + (uint32_t)rowOff < frame.data_offset) continue;
+      if (frame.data_offset + (uint32_t)rowOff >= blobSize) continue;
+    }
     const uint8_t *rowPtr = frameBase + rowOff;
+    if (blobEnd && (rowPtr < blob || rowPtr >= blobEnd)) continue;
     blitRleRowToStrip(stripBuf, stripY, stripH, stripW, rowPtr, frame.bbox_w,
                       paletteBE, paletteLen, destY, originX, frame.bbox_x,
-                      charDesc.frame_w, facingLeft, alphaMode);
+                      charDesc.frame_w, facingLeft, alphaMode, blobEnd);
   }
 }
 
@@ -248,10 +271,12 @@ inline void blitActorToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
                              const PackedFrameDesc &frame,
                              const PackedCharDesc &charDesc,
                              const uint16_t *paletteBE,
-                             const ActorRenderState &actor) {
+                             const ActorRenderState &actor,
+                             uint32_t blobSize = 0) {
   blitRleSpriteToStrip(stripBuf, stripY, stripH, stripW, blob, frame, charDesc,
                        paletteBE, actor.x, actor.y, actor.facing_left,
-                       actor.squash_y, actor.visual_off_y, actor.alpha_mode);
+                       actor.squash_y, actor.visual_off_y, actor.alpha_mode,
+                       blobSize);
 }
 
 // Soft elliptical contact shadow under a character's feet.
