@@ -223,3 +223,12 @@ IMU online=1 addr=0x68 who=0x70 ... |a|=0.998g ... temp=...C
 | **P1-14** | Async compositor job used a binary semaphore without a generation count | Job/ready handshake carries a strip generation; actor/state buffers stay in static storage for `presentFrame` |
 
 The SPI-quiet-window IMU path in [§4](#4-breadboard-spii2c-crosstalk-root-cause--spi-quiet-window-fix) is the live-hardware companion to P1-4: I2C stays off the 27 MHz MOSI bursts, and a stuck bus still gets 9 SCL clocks.
+
+---
+
+## 9. Final live `COM5` verification telemetry (`14/14 PASS`)
+
+- **MPU-6500 (`0x68`, `WHO_AM_I=0x70`) warm-reset fix:** Issuing `PWR_MGMT_1=0x80` + `SIGNAL_PATH_RESET=0x07` + `PWR_MGMT_2=0x00` + `ACCEL_CONFIG` readback and switching `readRegs()` from repeated-START (`endTransmission(false)`) to clean STOP (`endTransmission(true)`) eliminated ESP-IDF 5.x stale-byte latching (`0xC0C0`).
+- **Live verified readout:** `addr=0x68 |a|=0.973g gyro=(1.2,0.1,0.0) temp=34.0°C err=0`
+- **Display smoothness:** **`28.4 FPS`** post-stress @ `27.0 MHz` SPI (`320×240`, `521` LinkClick cel frames, `276,120 B` free heap, zero heap drift).
+- **Audio & stability:** All 14 checks passed with a clean Serial log and zero watchdog triggers.
