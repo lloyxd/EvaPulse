@@ -255,6 +255,7 @@ static void cbWeather(void *, WeatherMood w) {
 }
 
 static void cbSpiMhz(void *, float mhz) {
+  if (!isfinite(mhz)) return;
   if (mhz < 1.0f) mhz = 1.0f;
   if (mhz > 40.0f) mhz = 40.0f;
   display.setSpiHz((uint32_t)(mhz * 1000000.0f));
