@@ -37,7 +37,12 @@ public:
         syntheticGesture_(GESTURE_NONE),
         syntheticIntensity_(0.0f),
         lastTickMs_(0),
-        mountPreset_(MOUNT_FLAT)
+        mountPreset_(MOUNT_FLAT),
+        recalPending_(false),
+        axisMapPending_(false),
+        pendingAxisX_(1),
+        pendingAxisY_(2),
+        pendingAxisZ_(3)
 #ifndef ARDUINO
         ,
         hostMs_(0)
@@ -103,6 +108,13 @@ public:
     stepOnce();
   }
 
+  // Core 1 SPI-idle windows: sample only when this core is the sole Wire owner.
+  void pollQuiet() {
+    if (!taskRunning_) {
+      stepOnce();
+    }
+  }
+
   void getSnapshot(MotionState &out) {
     lock();
     out = snapshot_;
@@ -110,6 +122,12 @@ public:
   }
 
   void recalibrate() {
+    if (taskRunning_) {
+      lock();
+      recalPending_ = true;
+      unlock();
+      return;
+    }
     if (driver_.isOnline()) {
       driver_.calibrate(120);
     }
@@ -147,15 +165,32 @@ public:
   bool taskRunning() const { return taskRunning_; }
 
   void setAxisMap(int8_t xFrom, int8_t yFrom, int8_t zFrom) {
+    if (taskRunning_) {
+      lock();
+      pendingAxisX_ = xFrom;
+      pendingAxisY_ = yFrom;
+      pendingAxisZ_ = zFrom;
+      axisMapPending_ = true;
+      unlock();
+      return;
+    }
     driver_.setAxisMap(xFrom, yFrom, zFrom);
   }
 
   void setAxisMap(bool swapXY, bool invertX, bool invertY, bool invertZ) {
-    driver_.setAxisMap(swapXY, invertX, invertY, invertZ);
+    if (swapXY) {
+      setAxisMap(invertX ? static_cast<int8_t>(-2) : static_cast<int8_t>(2),
+                 invertY ? static_cast<int8_t>(-1) : static_cast<int8_t>(1),
+                 invertZ ? static_cast<int8_t>(-3) : static_cast<int8_t>(3));
+    } else {
+      setAxisMap(invertX ? static_cast<int8_t>(-1) : static_cast<int8_t>(1),
+                 invertY ? static_cast<int8_t>(-2) : static_cast<int8_t>(2),
+                 invertZ ? static_cast<int8_t>(-3) : static_cast<int8_t>(3));
+    }
   }
 
   void remapAxes(bool swapXY, bool invertX, bool invertY, bool invertZ = false) {
-    driver_.remapAxes(swapXY, invertX, invertY, invertZ);
+    setAxisMap(swapXY, invertX, invertY, invertZ);
   }
 
   void setSensitivity(SensitivityPreset p) {
@@ -169,10 +204,24 @@ public:
   void setMountPreset(MountPreset m) {
     const MountPreset clamped = clampMount(m);
     const AxisTransform xf = transformForMount(clamped);
+    int8_t xFrom = 1;
+    int8_t yFrom = 2;
+    int8_t zFrom = 3;
+    mountAxes(xf, xFrom, yFrom, zFrom);
+    if (taskRunning_) {
+      lock();
+      mountPreset_ = clamped;
+      pendingAxisX_ = xFrom;
+      pendingAxisY_ = yFrom;
+      pendingAxisZ_ = zFrom;
+      axisMapPending_ = true;
+      unlock();
+      return;
+    }
     lock();
     mountPreset_ = clamped;
-    applyMountTransform(xf);
     unlock();
+    driver_.setAxisMap(xFrom, yFrom, zFrom);
   }
 
   MountPreset mountPreset() const { return mountPreset_; }
@@ -190,10 +239,10 @@ public:
   }
 
 private:
-  void applyMountTransform(const AxisTransform &t) {
-    int8_t xFrom = 1;
-    int8_t yFrom = 2;
-    int8_t zFrom = 3;
+  static void mountAxes(const AxisTransform &t, int8_t &xFrom, int8_t &yFrom, int8_t &zFrom) {
+    xFrom = 1;
+    yFrom = 2;
+    zFrom = 3;
     if (t.swapXY) {
       const int8_t tmp = xFrom;
       xFrom = yFrom;
@@ -207,7 +256,6 @@ private:
     xFrom = static_cast<int8_t>(xFrom * t.sx);
     yFrom = static_cast<int8_t>(yFrom * t.sy);
     zFrom = static_cast<int8_t>(zFrom * t.sz);
-    driver_.setAxisMap(xFrom, yFrom, zFrom);
   }
   static uint32_t nowMs() {
 #ifdef ARDUINO
@@ -229,10 +277,53 @@ private:
 #endif
   }
 
+  void applyPendingAxisMap() {
+    int8_t xFrom = 1;
+    int8_t yFrom = 2;
+    int8_t zFrom = 3;
+    bool pending = false;
+    lock();
+    if (axisMapPending_) {
+      xFrom = pendingAxisX_;
+      yFrom = pendingAxisY_;
+      zFrom = pendingAxisZ_;
+      axisMapPending_ = false;
+      pending = true;
+    }
+    unlock();
+    if (pending) {
+      driver_.setAxisMap(xFrom, yFrom, zFrom);
+    }
+  }
+
+  void runPendingRecalibrate() {
+    bool pending = false;
+    lock();
+    if (recalPending_) {
+      recalPending_ = false;
+      pending = true;
+    }
+    unlock();
+    if (!pending) {
+      return;
+    }
+    if (driver_.isOnline()) {
+      driver_.calibrate(120);
+    }
+    lock();
+    filter_.reset();
+    detector_.reset();
+    snapshot_.gesture = GESTURE_NONE;
+    snapshot_.gesture_intensity = 0.0f;
+    unlock();
+  }
+
   void stepOnce() {
+    applyPendingAxisMap();
+
     ImuRawSample raw;
     const bool ok = driver_.readSample(raw);
-    if (!ok) {
+    if (!ok || !raw.valid) {
       raw.valid = false;
       raw.timestamp_ms = nowMs();
     }
@@ -250,7 +341,9 @@ private:
     lastTickMs_ = now;
 
     lock();
-    lastRaw_ = raw;
+    if (ok && raw.valid) {
+      lastRaw_ = raw;
+    }
     filter_.update(raw, dt);
     MotionState filtered = filter_.state();
     filtered.imu_online = driver_.isOnline() && raw.valid;
@@ -279,6 +372,7 @@ private:
       period = 1;
     }
     for (;;) {
+      runPendingRecalibrate();
       stepOnce();
       const TickType_t before = xTaskGetTickCount();
       vTaskDelayUntil(&lastWake, period);
@@ -305,6 +399,11 @@ private:
   uint32_t lastTickMs_;
   MountPreset mountPreset_;
   MotionMetrics metrics_;
+  bool recalPending_;
+  bool axisMapPending_;
+  int8_t pendingAxisX_;
+  int8_t pendingAxisY_;
+  int8_t pendingAxisZ_;
 #ifndef ARDUINO
   uint32_t hostMs_;
 #endif
