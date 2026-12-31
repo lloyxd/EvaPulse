@@ -24,7 +24,9 @@ public:
   static constexpr uint8_t kRegGyroConfig = 0x1B;
   static constexpr uint8_t kRegAccelConfig = 0x1C;
   static constexpr uint8_t kRegAccelXoutH = 0x3B;
+  static constexpr uint8_t kRegSignalPathReset = 0x68;
   static constexpr uint8_t kRegPwrMgmt1 = 0x6B;
+  static constexpr uint8_t kRegPwrMgmt2 = 0x6C;
   static constexpr uint8_t kRegWhoAmI = 0x75;
 
   static constexpr float kAccelLsbPerG = 4096.0f;  // ±8g
@@ -403,13 +405,23 @@ private:
   }
 
   bool configureChip() {
+    // Full hardware reset clears any latched MPU-6500/6050 state across ESP32 warm resets.
+    (void)writeReg(kRegPwrMgmt1, 0x80);
+    delay(100);
+    (void)writeReg(kRegSignalPathReset, 0x07);
+    delay(20);
     if (!writeReg(kRegPwrMgmt1, 0x01)) return false;     // wake, PLL X-gyro
-    delay(50);
+    delay(30);
+    if (!writeReg(kRegPwrMgmt2, 0x00)) return false;     // enable all 6 accel+gyro axes
     if (!writeReg(kRegSmplrtDiv, 9)) return false;       // 100 Hz (DLPF output)
     if (!writeReg(kRegConfig, 0x03)) return false;       // 44 Hz DLPF
     if (!writeReg(kRegGyroConfig, 0x10)) return false;   // ±1000 dps
     if (!writeReg(kRegAccelConfig, 0x10)) return false;  // ±8 g
-    delay(10);
+    delay(15);
+    uint8_t verifyAccel = 0;
+    if (!readReg(kRegAccelConfig, verifyAccel) || (verifyAccel & 0x18) != 0x10) {
+      return false;
+    }
     return true;
   }
 
