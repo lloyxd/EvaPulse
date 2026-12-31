@@ -264,7 +264,7 @@ MAX98357A current spikes on loud transients can trip the ESP32 brownout detector
 
 Stay at **42%** on USB. Use a powered hub or a 5 V supply before running 82%.
 
-The audio task yields one tick after 16 silent blocks so Core 0 idle can run while the speaker is quiet.
+The Core 0 audio task runs with a **6,144-byte** stack, class-member PCM/diagnostics buffers, `0.85×` master USB headroom scaling before the cubic soft limiter, cross-core atomic telemetry, and explicit `vTaskDelay(1)` yields on silence, I2S errors, or every 8 blocks so `IDLE0` never starves.
 
 ---
 
