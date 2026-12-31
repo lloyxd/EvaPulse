@@ -140,7 +140,7 @@ private:
   bool audioActive_;
   float audioLevel_;
   float shakeEnergy_;
-  char badge_[12];
+  char badge_[16];
 
   static const uint8_t *glyph(char ch) {
     // 5 columns, bit 0 = top pixel. Index 0 = ASCII 32.
@@ -358,6 +358,8 @@ private:
     snprintf(buf, sizeof(buf), "%df", fps);
     const int tw = textWidth(buf);
     const int16_t fpsX = (int16_t)(stripW - 18 - tw);
+    drawText(stripBuf, stripY, stripH, stripW, (int16_t)(fpsX + 1), 19, buf,
+             rgb565BE(8, 10, 12));
     drawText(stripBuf, stripY, stripH, stripW, fpsX, 18, buf,
              rgb565BE(230, 236, 220));
     if (audioActive_) drawSpeakerIcon(stripBuf, stripY, stripH, stripW, fpsX);
