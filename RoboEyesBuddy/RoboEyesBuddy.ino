@@ -323,7 +323,7 @@ void setup() {
   bootStable = bootLastRaw;
   bootChangeMs = millis();
 
-  display.begin(TFT_SPI_HZ);
+  display.begin();
   eyes.begin();
   eyes.setTheme(currentTheme);
   eyes.setAutoblinker(true, 3.0f, 2.0f);
