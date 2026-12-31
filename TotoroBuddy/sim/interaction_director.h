@@ -1,0 +1,790 @@
+/*
+  EvaPulse TotoroBuddy — trio interaction director.
+  Maps MPU-6050 gestures, physics collisions, and autonomous LinkClick
+  choreography onto animation, SFX, particles, weather, and HUD banners.
+  Pure C++17; animation/physics tables are injected through init().
+*/
+#pragma once
+
+#include "../app_types.h"
+#include "../prng.h"
+#include "character_actor.h"
+#include "physics_world.h"
+
+#include <cmath>
+#include <cstdint>
+
+namespace totoro {
+
+struct DirectorOutputs {
+  SfxId sfxQueue[4];
+  uint8_t sfxCount;
+  bool leafBurst;
+  bool rainActive;
+  bool acornBurst;
+  bool sparkleBurst;
+  bool zzzActive;
+  bool noteBurst;
+  int8_t puffChar;  // -1 = none, else CharId
+  float screenShakeMag;
+  WeatherMood weather;
+  TrioScene activeScene;
+  const char *bannerText;
+};
+
+class InteractionDirector {
+public:
+  InteractionDirector() = default;
+
+  void init(const PackedCharDesc *chars,
+            const PackedAnimDesc (*anims)[ANIM_SLOT_COUNT],
+            uint64_t seed = 0x544F544F524F3031ULL) {
+    chars_ = chars;
+    anims_ = anims;
+    rng_.seed(seed);
+    world_.init(chars);
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      const PackedAnimDesc *slots = (anims != nullptr) ? anims[i] : nullptr;
+      actors_[i].init(static_cast<CharId>(i), slots);
+      render_[i] = ActorRenderState{};
+      forceLock_[i] = false;
+    }
+    scene_ = SCENE_FREE_ROAM;
+    weather_ = WEATHER_SUNNY;
+    sceneTime_ = 0.0f;
+    idleTime_ = 0.0f;
+    bannerHold_ = 0.0f;
+    bannerText_ = "";
+    lastGestureSeq_ = 0;
+    autoIndex_ = 0;
+    spinThenDance_ = false;
+    pendingSfxCount_ = 0;
+    pendingLeaf_ = false;
+    pendingAcorn_ = false;
+    pendingSparkle_ = false;
+    pendingNote_ = false;
+    pendingPuff_ = -1;
+    pendingShake_ = 0.0f;
+    enterScene(SCENE_FREE_ROAM, false);
+    rebuildRender(0.0f);
+  }
+
+  void tick(float dtSec, const MotionState &motion, DirectorOutputs &out) {
+    float dt = dtSec;
+    if (dt < 0.0f) dt = 0.0f;
+    if (dt > 0.05f) dt = 0.05f;
+
+    clearOutputs(out);
+    sceneTime_ += dt;
+    idleTime_ += dt;
+    if (bannerHold_ > 0.0f) bannerHold_ -= dt;
+    drainPending(out);
+
+    const bool newGesture =
+        motion.gesture != GESTURE_NONE && motion.gesture_seq != lastGestureSeq_;
+    if (newGesture) {
+      lastGestureSeq_ = motion.gesture_seq;
+      idleTime_ = 0.0f;
+      handleGesture(motion.gesture, motion.gesture_intensity, out);
+    } else if (motion.gesture == GESTURE_NONE) {
+      lastGestureSeq_ = motion.gesture_seq;
+    }
+
+    applyContinuousMotion(motion);
+    updateSceneBrain(dt, motion, out);
+
+    PhysicsEvents events{};
+    world_.step(dt, motion, events);
+    handlePhysicsEvents(events, out);
+
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      actors_[i].update(dt);
+    }
+    recoverFinishedAnims();
+    rebuildRender(world_.timeSec());
+    fillPersistentOutputs(out);
+  }
+
+  void triggerScene(TrioScene s) {
+    if (static_cast<uint8_t>(s) >= SCENE_COUNT) return;
+    enterScene(s, true);
+  }
+
+  void triggerGesture(MotionGesture g, float intensity) {
+    DirectorOutputs scratch{};
+    clearOutputs(scratch);
+    handleGesture(g, intensity, scratch);
+    stashPending(scratch);
+  }
+
+  void forceCharAnim(CharId id, AnimSlot anim) {
+    if (static_cast<uint8_t>(id) >= CHAR_COUNT) return;
+    actors_[id].setState(anim, true);
+    forceLock_[id] = true;
+  }
+
+  PhysicsWorld &world() { return world_; }
+  const PhysicsWorld &world() const { return world_; }
+  CharacterActor &actor(CharId id) {
+    if (static_cast<uint8_t>(id) >= CHAR_COUNT) return actors_[CHAR_BIG];
+    return actors_[id];
+  }
+  const CharacterActor &actor(CharId id) const {
+    if (static_cast<uint8_t>(id) >= CHAR_COUNT) return actors_[CHAR_BIG];
+    return actors_[id];
+  }
+  const ActorRenderState &renderState(CharId id) const {
+    if (static_cast<uint8_t>(id) >= CHAR_COUNT) return render_[CHAR_BIG];
+    return render_[id];
+  }
+  TrioScene activeScene() const { return scene_; }
+  WeatherMood weather() const { return weather_; }
+
+private:
+  static constexpr float kCenterX = 160.0f;
+
+  static void clearOutputs(DirectorOutputs &out) {
+    for (int i = 0; i < 4; ++i) out.sfxQueue[i] = SFX_NONE;
+    out.sfxCount = 0;
+    out.leafBurst = false;
+    out.rainActive = false;
+    out.acornBurst = false;
+    out.sparkleBurst = false;
+    out.zzzActive = false;
+    out.noteBurst = false;
+    out.puffChar = -1;
+    out.screenShakeMag = 0.0f;
+    out.weather = WEATHER_SUNNY;
+    out.activeScene = SCENE_FREE_ROAM;
+    out.bannerText = "";
+  }
+
+  void pushSfx(DirectorOutputs &out, SfxId id) {
+    if (id == SFX_NONE) return;
+    if (out.sfxCount >= 4) return;
+    for (uint8_t i = 0; i < out.sfxCount; ++i) {
+      if (out.sfxQueue[i] == id) return;
+    }
+    out.sfxQueue[out.sfxCount++] = id;
+  }
+
+  void setBanner(const char *text, float holdSec) {
+    bannerText_ = (text != nullptr) ? text : "";
+    bannerHold_ = holdSec;
+  }
+
+  void setAnim(CharId id, AnimSlot slot, bool forceRestart = false) {
+    if (forceLock_[id]) return;
+    actors_[id].setState(slot, forceRestart);
+  }
+
+  void faceToward(CharId id, float targetX) {
+    const float x = world_.body(id).x;
+    actors_[id].setFacingLeft(targetX < x);
+  }
+
+  void faceDownhill(float tiltX) {
+    const bool left = tiltX < 0.0f;
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      actors_[i].setFacingLeft(left);
+    }
+  }
+
+  void enterScene(TrioScene s, bool announce) {
+    scene_ = s;
+    sceneTime_ = 0.0f;
+    spinThenDance_ = (s == SCENE_SPIN_VORTEX);
+    for (int i = 0; i < CHAR_COUNT; ++i) forceLock_[i] = false;
+
+    switch (s) {
+      case SCENE_EARTHQUAKE:
+        weather_ = WEATHER_BREEZY;
+        setAnim(CHAR_BIG, ANIM_WIND_FLOAT, true);
+        setAnim(CHAR_CHU, ANIM_SPIN_DIZZY, true);
+        setAnim(CHAR_CHIBI, ANIM_WIND_FLOAT, true);
+        if (announce) setBanner("QUAKE!", 1.6f);
+        break;
+      case SCENE_BELLY_BOUNCE:
+        setAnim(CHAR_BIG, ANIM_SPECIAL_A, true);
+        if (announce) setBanner("BELLY BOUNCE", 1.4f);
+        break;
+      case SCENE_UMBRELLA_RAIN:
+        weather_ = WEATHER_RAINY;
+        setAnim(CHAR_BIG, ANIM_PLAY_A, true);
+        setAnim(CHAR_CHU, ANIM_CURIOUS_INSPECT, true);
+        setAnim(CHAR_CHIBI, ANIM_PEEKABOO, true);
+        if (announce) setBanner("UMBRELLA", 1.8f);
+        break;
+      case SCENE_SEED_DANCE:
+        weather_ = WEATHER_SUNNY;
+        setAnim(CHAR_BIG, ANIM_SEED_DANCE, true);
+        setAnim(CHAR_CHU, ANIM_SPECIAL_A, true);
+        setAnim(CHAR_CHIBI, ANIM_SEED_DANCE, true);
+        if (announce) setBanner("SEED DANCE", 1.8f);
+        break;
+      case SCENE_PEEKABOO_CHAIN:
+        setAnim(CHAR_CHIBI, ANIM_SPIN_DIZZY, true);
+        setAnim(CHAR_BIG, ANIM_PEEKABOO, true);
+        setAnim(CHAR_CHU, ANIM_PEEKABOO, true);
+        if (announce) setBanner("PEEK-A-BOO!", 1.6f);
+        break;
+      case SCENE_BALL_PASS:
+        weather_ = WEATHER_SUNNY;
+        setAnim(CHAR_CHU, ANIM_PLAY_D, true);
+        setAnim(CHAR_CHIBI, ANIM_PLAY_C, true);
+        setAnim(CHAR_BIG, ANIM_CURIOUS_INSPECT, true);
+        if (announce) setBanner("BALL PASS", 1.5f);
+        break;
+      case SCENE_UPSIDE_DOWN_FLOAT:
+        weather_ = WEATHER_BREEZY;
+        setAnim(CHAR_BIG, ANIM_PLAY_C, true);
+        setAnim(CHAR_CHU, ANIM_WIND_FLOAT, true);
+        setAnim(CHAR_CHIBI, ANIM_WIND_FLOAT, true);
+        if (announce) setBanner("FLOAT!", 1.6f);
+        break;
+      case SCENE_SPIN_VORTEX:
+        weather_ = WEATHER_BREEZY;
+        setAnim(CHAR_BIG, ANIM_SPIN_DIZZY, true);
+        setAnim(CHAR_CHU, ANIM_SPIN_DIZZY, true);
+        setAnim(CHAR_CHIBI, ANIM_WIND_FLOAT, true);
+        if (announce) setBanner("SPIN!", 1.2f);
+        break;
+      case SCENE_FREEFALL_ZERO_G:
+        weather_ = WEATHER_BREEZY;
+        setAnim(CHAR_BIG, ANIM_FALL, true);
+        setAnim(CHAR_CHU, ANIM_WIND_FLOAT, true);
+        setAnim(CHAR_CHIBI, ANIM_WIND_FLOAT, true);
+        if (announce) setBanner("ZERO-G", 1.4f);
+        break;
+      case SCENE_COZY_NAP:
+        weather_ = WEATHER_TWILIGHT;
+        if (announce) setBanner("NAP", 1.6f);
+        break;
+      case SCENE_PARADE:
+        weather_ = WEATHER_SUNNY;
+        setAnim(CHAR_BIG, ANIM_WALK, true);
+        setAnim(CHAR_CHU, ANIM_WALK, true);
+        setAnim(CHAR_CHIBI, ANIM_WALK, true);
+        if (announce) setBanner("PARADE", 1.6f);
+        break;
+      case SCENE_FREE_ROAM:
+      default:
+        weather_ = WEATHER_SUNNY;
+        setAnim(CHAR_BIG, ANIM_IDLE, true);
+        setAnim(CHAR_CHU, ANIM_IDLE, true);
+        setAnim(CHAR_CHIBI, ANIM_IDLE, true);
+        break;
+    }
+  }
+
+  void handleGesture(MotionGesture g, float intensity, DirectorOutputs &out) {
+    float mag = intensity;
+    if (mag < 0.2f) mag = 0.2f;
+    if (mag > 1.0f) mag = 1.0f;
+
+    switch (g) {
+      case GESTURE_SHAKE_HARD:
+        enterScene(SCENE_EARTHQUAKE, true);
+        world_.applyQuakeLaunch(mag, rng_);
+        pushSfx(out, SFX_SHAKE_EARTHQUAKE);
+        pushSfx(out, SFX_BIG_ROAR_LAUGH);
+        out.leafBurst = true;
+        out.acornBurst = true;
+        out.screenShakeMag = 7.5f * mag;
+        out.sparkleBurst = true;
+        break;
+
+      case GESTURE_SHAKE_MILD:
+        setAnim(CHAR_BIG, ANIM_REACT, true);
+        setAnim(CHAR_CHU, ANIM_JUMP_PRIMARY, true);
+        setAnim(CHAR_CHIBI, ANIM_JUMP_LEAF_DELAY, true);
+        world_.applyImpulse(CHAR_BIG, rng_.rangeFloat(-40.0f, 40.0f), -90.0f * mag);
+        world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-70.0f, 70.0f), -150.0f * mag);
+        world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-90.0f, 90.0f), -170.0f * mag);
+        pushSfx(out, SFX_SHAKE_MILD);
+        pushSfx(out, SFX_CHU_CHIRP);
+        out.leafBurst = true;
+        idleTime_ = 0.0f;
+        break;
+
+      case GESTURE_TAP:
+        setAnim(CHAR_BIG, ANIM_JUMP_PRIMARY, true);
+        setAnim(CHAR_CHU, ANIM_PLAY_B, true);
+        setAnim(CHAR_CHIBI, ANIM_JUMP_PRIMARY, true);
+        world_.applyImpulse(CHAR_BIG, 0.0f, -120.0f);
+        world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-30.0f, 30.0f), -150.0f);
+        world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-40.0f, 40.0f), -175.0f);
+        pushSfx(out, SFX_TAP_BOING);
+        out.puffChar = CHAR_CHIBI;
+        idleTime_ = 0.0f;
+        break;
+
+      case GESTURE_DOUBLE_TAP:
+        enterScene(SCENE_PEEKABOO_CHAIN, true);
+        pushSfx(out, SFX_DOUBLE_TAP_POP);
+        pushSfx(out, SFX_CHIBI_SQUEAK);
+        out.sparkleBurst = true;
+        break;
+
+      case GESTURE_TILT_LEFT:
+        faceDownhill(-1.0f);
+        setAnim(CHAR_BIG, ANIM_WALK, true);
+        setAnim(CHAR_CHU, ANIM_WALK, true);
+        setAnim(CHAR_CHIBI, ANIM_WALK, true);
+        world_.applyImpulse(CHAR_BIG, -70.0f, -20.0f);
+        world_.applyImpulse(CHAR_CHU, -110.0f, -30.0f);
+        world_.applyImpulse(CHAR_CHIBI, -140.0f, -36.0f);
+        pushSfx(out, SFX_TILT_WHOOSH_L);
+        idleTime_ = 0.0f;
+        break;
+
+      case GESTURE_TILT_RIGHT:
+        faceDownhill(1.0f);
+        setAnim(CHAR_BIG, ANIM_WALK, true);
+        setAnim(CHAR_CHU, ANIM_WALK, true);
+        setAnim(CHAR_CHIBI, ANIM_WALK, true);
+        world_.applyImpulse(CHAR_BIG, 70.0f, -20.0f);
+        world_.applyImpulse(CHAR_CHU, 110.0f, -30.0f);
+        world_.applyImpulse(CHAR_CHIBI, 140.0f, -36.0f);
+        pushSfx(out, SFX_TILT_WHOOSH_R);
+        idleTime_ = 0.0f;
+        break;
+
+      case GESTURE_TILT_FORWARD:
+        enterScene(SCENE_UMBRELLA_RAIN, true);
+        pushSfx(out, SFX_RAIN_DROP);
+        out.rainActive = true;
+        break;
+
+      case GESTURE_TILT_BACK:
+        enterScene(SCENE_BALL_PASS, true);
+        pushSfx(out, SFX_CHU_CHIRP);
+        out.sparkleBurst = true;
+        break;
+
+      case GESTURE_FLIP_UPSIDE_DOWN:
+        enterScene(SCENE_UPSIDE_DOWN_FLOAT, true);
+        pushSfx(out, SFX_FLIP_FLOAT);
+        out.leafBurst = true;
+        break;
+
+      case GESTURE_SPIN_CW:
+      case GESTURE_SPIN_CCW:
+        enterScene(SCENE_SPIN_VORTEX, true);
+        world_.applyImpulse(CHAR_BIG, (g == GESTURE_SPIN_CW) ? 80.0f : -80.0f, -60.0f);
+        world_.applyImpulse(CHAR_CHU, (g == GESTURE_SPIN_CW) ? 130.0f : -130.0f, -90.0f);
+        world_.applyImpulse(CHAR_CHIBI, (g == GESTURE_SPIN_CW) ? 160.0f : -160.0f, -110.0f);
+        pushSfx(out, SFX_SPIN_TWIRL);
+        out.sparkleBurst = true;
+        break;
+
+      case GESTURE_FREEFALL:
+        enterScene(SCENE_FREEFALL_ZERO_G, true);
+        pushSfx(out, SFX_FREEFALL_WHEE);
+        out.sparkleBurst = true;
+        break;
+
+      case GESTURE_GENTLE_ROCK:
+        setAnim(CHAR_BIG, ANIM_SPECIAL_B, true);
+        setAnim(CHAR_CHU, ANIM_SPECIAL_A, true);
+        setAnim(CHAR_CHIBI, ANIM_SIT, true);
+        weather_ = WEATHER_TWILIGHT;
+        pushSfx(out, SFX_COZY_PURR);
+        idleTime_ = 0.0f;
+        break;
+
+      case GESTURE_STILL_SLEEP:
+        enterScene(SCENE_COZY_NAP, true);
+        pushSfx(out, SFX_COZY_PURR);
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  void applyContinuousMotion(const MotionState &motion) {
+    if (motion.tilt_x_norm > 0.18f || motion.tilt_x_norm < -0.18f) {
+      faceDownhill(motion.tilt_x_norm);
+      if (scene_ == SCENE_FREE_ROAM || scene_ == SCENE_PARADE) {
+        for (int i = 0; i < CHAR_COUNT; ++i) {
+          if (world_.body(static_cast<CharId>(i)).grounded) {
+            setAnim(static_cast<CharId>(i), ANIM_WALK);
+          }
+        }
+      }
+    }
+
+    if (motion.upside_down && scene_ != SCENE_UPSIDE_DOWN_FLOAT &&
+        scene_ != SCENE_EARTHQUAKE) {
+      enterScene(SCENE_UPSIDE_DOWN_FLOAT, true);
+    }
+    if (!motion.upside_down && scene_ == SCENE_UPSIDE_DOWN_FLOAT && sceneTime_ > 0.8f) {
+      enterScene(SCENE_FREE_ROAM, false);
+    }
+    if (motion.total_accel_g < PhysicsWorld::kFreefallG &&
+        scene_ != SCENE_FREEFALL_ZERO_G && scene_ != SCENE_EARTHQUAKE) {
+      enterScene(SCENE_FREEFALL_ZERO_G, true);
+    }
+    if (motion.total_accel_g >= PhysicsWorld::kFreefallG &&
+        scene_ == SCENE_FREEFALL_ZERO_G && sceneTime_ > 0.45f) {
+      enterScene(SCENE_FREE_ROAM, false);
+    }
+  }
+
+  void updateSceneBrain(float dt, const MotionState &motion, DirectorOutputs &out) {
+    (void)dt;
+    switch (scene_) {
+      case SCENE_EARTHQUAKE:
+        driveAirborne();
+        out.screenShakeMag = 5.5f * (sceneTime_ < 1.2f ? 1.0f : 0.45f);
+        out.leafBurst = sceneTime_ < 0.25f;
+        out.acornBurst = sceneTime_ < 0.18f;
+        if (sceneTime_ > 0.55f && actors_[CHAR_BIG].currentState() == ANIM_WIND_FLOAT) {
+          setAnim(CHAR_BIG, ANIM_SPECIAL_A, true);
+        }
+        if (allGrounded() && sceneTime_ > 1.4f) enterScene(SCENE_FREE_ROAM, false);
+        if (sceneTime_ > 3.6f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+
+      case SCENE_BELLY_BOUNCE:
+        world_.setWalkDrive(CHAR_BIG, 0.0f);
+        if (sceneTime_ > 2.1f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+
+      case SCENE_UMBRELLA_RAIN: {
+        weather_ = WEATHER_RAINY;
+        out.rainActive = true;
+        const float bigX = world_.body(CHAR_BIG).x;
+        world_.setWalkDrive(CHAR_BIG, (kCenterX - bigX) * 1.4f);
+        world_.setWalkDrive(CHAR_CHU, (bigX - 18.0f - world_.body(CHAR_CHU).x) * 2.2f);
+        world_.setWalkDrive(CHAR_CHIBI, (bigX + 16.0f - world_.body(CHAR_CHIBI).x) * 2.4f);
+        faceToward(CHAR_CHU, bigX);
+        faceToward(CHAR_CHIBI, bigX);
+        if (actors_[CHAR_BIG].currentState() == ANIM_PLAY_A &&
+            actors_[CHAR_BIG].stateElapsedSec() > 1.1f) {
+          setAnim(CHAR_BIG, ANIM_PLAY_B, true);
+        }
+        if (sceneTime_ > 6.2f) {
+          weather_ = WEATHER_SUNNY;
+          enterScene(SCENE_FREE_ROAM, false);
+        }
+        break;
+      }
+
+      case SCENE_SEED_DANCE:
+        lineUpForDance();
+        out.noteBurst = true;
+        out.sparkleBurst = sceneTime_ < 0.2f;
+        if (sceneTime_ > 4.8f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+
+      case SCENE_PEEKABOO_CHAIN:
+        out.sparkleBurst = sceneTime_ < 0.22f;
+        if (sceneTime_ > 2.8f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+
+      case SCENE_BALL_PASS:
+        world_.setWalkDrive(CHAR_CHU, 18.0f);
+        world_.setWalkDrive(CHAR_CHIBI, -16.0f);
+        faceToward(CHAR_CHU, world_.body(CHAR_CHIBI).x);
+        faceToward(CHAR_CHIBI, world_.body(CHAR_CHU).x);
+        faceToward(CHAR_BIG, kCenterX);
+        if (actors_[CHAR_CHIBI].currentState() == ANIM_PLAY_C &&
+            actors_[CHAR_CHIBI].stateElapsedSec() > 0.9f) {
+          setAnim(CHAR_CHIBI, ANIM_SPECIAL_A, true);
+        }
+        if (sceneTime_ > 4.4f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+
+      case SCENE_UPSIDE_DOWN_FLOAT:
+        driveAirborne();
+        out.leafBurst = sceneTime_ < 0.2f;
+        break;
+
+      case SCENE_SPIN_VORTEX:
+        driveAirborne();
+        out.sparkleBurst = sceneTime_ < 0.25f;
+        if (sceneTime_ > 2.0f && spinThenDance_) {
+          enterScene(SCENE_SEED_DANCE, true);
+          pushSfx(out, SFX_TRIO_OCARINA);
+          pushSfx(out, SFX_SEED_DANCE);
+          out.noteBurst = true;
+          out.sparkleBurst = true;
+        }
+        break;
+
+      case SCENE_FREEFALL_ZERO_G:
+        driveAirborne();
+        out.sparkleBurst = sceneTime_ < 0.3f;
+        break;
+
+      case SCENE_COZY_NAP: {
+        weather_ = (sceneTime_ > 2.4f) ? WEATHER_STARRY_NIGHT : WEATHER_TWILIGHT;
+        world_.setWalkDrive(CHAR_BIG, (kCenterX - world_.body(CHAR_BIG).x) * 1.6f);
+        world_.setWalkDrive(CHAR_CHU, (kCenterX - 36.0f - world_.body(CHAR_CHU).x) * 1.8f);
+        world_.setWalkDrive(CHAR_CHIBI, (kCenterX + 34.0f - world_.body(CHAR_CHIBI).x) * 1.8f);
+        const bool gathered =
+            std::fabs(world_.body(CHAR_BIG).x - kCenterX) < 18.0f &&
+            std::fabs(world_.body(CHAR_CHU).x - (kCenterX - 36.0f)) < 16.0f &&
+            std::fabs(world_.body(CHAR_CHIBI).x - (kCenterX + 34.0f)) < 16.0f;
+        if (!gathered) {
+          setAnim(CHAR_BIG, ANIM_WALK);
+          setAnim(CHAR_CHU, ANIM_WALK);
+          setAnim(CHAR_CHIBI, ANIM_WALK);
+        } else {
+          setAnim(CHAR_BIG, ANIM_SLEEP);
+          setAnim(CHAR_CHU, ANIM_SLEEP);
+          setAnim(CHAR_CHIBI, ANIM_SLEEP);
+          out.zzzActive = true;
+        }
+        if (motion.shake_energy > 0.35f || motion.gesture == GESTURE_TAP) {
+          enterScene(SCENE_FREE_ROAM, false);
+        }
+        break;
+      }
+
+      case SCENE_PARADE: {
+        const float dir = (std::sin(sceneTime_ * 0.35f) >= 0.0f) ? 1.0f : -1.0f;
+        const float lead = 52.0f * dir;
+        world_.setWalkDrive(CHAR_BIG, lead);
+        world_.setWalkDrive(CHAR_CHU, (world_.body(CHAR_BIG).x - 42.0f * dir -
+                                       world_.body(CHAR_CHU).x) * 2.0f);
+        world_.setWalkDrive(CHAR_CHIBI, (world_.body(CHAR_CHU).x - 36.0f * dir -
+                                         world_.body(CHAR_CHIBI).x) * 2.2f);
+        actors_[CHAR_BIG].setFacingLeft(dir < 0.0f);
+        actors_[CHAR_CHU].setFacingLeft(dir < 0.0f);
+        actors_[CHAR_CHIBI].setFacingLeft(dir < 0.0f);
+        setAnim(CHAR_BIG, ANIM_WALK);
+        setAnim(CHAR_CHU, ANIM_WALK);
+        setAnim(CHAR_CHIBI, ANIM_WALK);
+        if (sceneTime_ > 8.0f) enterScene(SCENE_FREE_ROAM, false);
+        break;
+      }
+
+      case SCENE_FREE_ROAM:
+      default:
+        updateFreeRoam(motion, out);
+        maybeStartAutonomous();
+        break;
+    }
+  }
+
+  void updateFreeRoam(const MotionState &motion, DirectorOutputs &out) {
+    (void)out;
+    if (motion.tilt_x_norm > 0.18f || motion.tilt_x_norm < -0.18f) {
+      const float slide = motion.tilt_x_norm * 70.0f;
+      world_.setWalkDrive(CHAR_BIG, slide * 0.55f);
+      world_.setWalkDrive(CHAR_CHU, slide * 0.9f);
+      world_.setWalkDrive(CHAR_CHIBI, slide * 1.15f);
+      return;
+    }
+
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      const CharId id = static_cast<CharId>(i);
+      CharacterActor &a = actors_[id];
+      if (forceLock_[id]) continue;
+      if (a.currentState() == ANIM_WALK) {
+        const float dir = a.facingLeft() ? -1.0f : 1.0f;
+        world_.setWalkDrive(id, dir * (28.0f + 10.0f * static_cast<float>(i)));
+        if (a.stateElapsedSec() > 1.6f + 0.4f * static_cast<float>(i)) {
+          a.setState(ANIM_IDLE, true);
+          world_.setWalkDrive(id, 0.0f);
+        }
+      } else {
+        world_.setWalkDrive(id, 0.0f);
+        if (a.currentState() == ANIM_IDLE && a.stateElapsedSec() > 1.8f) {
+          pickCuriousAnim(id);
+        }
+      }
+    }
+  }
+
+  void pickCuriousAnim(CharId id) {
+    static const AnimSlot kPool[] = {
+        ANIM_WALK,          ANIM_CURIOUS_INSPECT, ANIM_CURIOUS_SCAN, ANIM_PLAY_A,
+        ANIM_PLAY_B,        ANIM_PEEK,            ANIM_SIT,          ANIM_LEAF_CHASE,
+        ANIM_JUMP_PRIMARY,  ANIM_REACT};
+    const int n = static_cast<int>(sizeof(kPool) / sizeof(kPool[0]));
+    AnimSlot slot = kPool[rng_.rangeInt(0, n - 1)];
+    if (slot == ANIM_WALK) {
+      actors_[id].setFacingLeft(rng_.chance(0.5f));
+    }
+    actors_[id].setState(slot, true);
+    if (slot == ANIM_JUMP_PRIMARY) {
+      world_.applyImpulse(id, rng_.rangeFloat(-24.0f, 24.0f), -130.0f);
+    }
+  }
+
+  void maybeStartAutonomous() {
+    if (idleTime_ < 5.5f) return;
+    idleTime_ = 0.0f;
+    static const TrioScene kAuto[] = {SCENE_PARADE, SCENE_FREE_ROAM, SCENE_SEED_DANCE,
+                                      SCENE_UMBRELLA_RAIN, SCENE_BALL_PASS};
+    const int n = static_cast<int>(sizeof(kAuto) / sizeof(kAuto[0]));
+    autoIndex_ = (autoIndex_ + 1) % n;
+    TrioScene next = kAuto[autoIndex_];
+    if (next == SCENE_FREE_ROAM) {
+      enterScene(SCENE_FREE_ROAM, false);
+      pickCuriousAnim(CHAR_BIG);
+      pickCuriousAnim(CHAR_CHU);
+      pickCuriousAnim(CHAR_CHIBI);
+    } else {
+      enterScene(next, true);
+    }
+  }
+
+  void handlePhysicsEvents(const PhysicsEvents &events, DirectorOutputs &out) {
+    if (events.bellyBounceEvent) {
+      enterScene(SCENE_BELLY_BOUNCE, true);
+      const CharId small = events.bellyBounceSmall;
+      setAnim(CHAR_BIG, ANIM_SPECIAL_A, true);
+      setAnim(small, ANIM_JUMP_PRIMARY, true);
+      pushSfx(out, SFX_BELLY_BOUNCE);
+      pushSfx(out, small == CHAR_CHIBI ? SFX_CHIBI_SQUEAK : SFX_CHU_CHIRP);
+      out.sparkleBurst = true;
+      out.puffChar = static_cast<int8_t>(small);
+      idleTime_ = 0.0f;
+    }
+    if (events.buddyBumpEvent && scene_ != SCENE_BELLY_BOUNCE) {
+      faceToward(CHAR_CHU, world_.body(CHAR_CHIBI).x);
+      faceToward(CHAR_CHIBI, world_.body(CHAR_CHU).x);
+      setAnim(CHAR_CHU, ANIM_PLAY_A, true);
+      setAnim(CHAR_CHIBI, ANIM_SPECIAL_A, true);
+      pushSfx(out, SFX_CHU_CHIRP);
+      out.puffChar = CHAR_CHIBI;
+      idleTime_ = 0.0f;
+    }
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      if (events.landed[i] || events.floorHit[i]) {
+        if (events.landed[i]) pushSfx(out, SFX_LAND_THUD);
+        if (actors_[i].currentState() == ANIM_FALL ||
+            actors_[i].currentState() == ANIM_JUMP_PRIMARY ||
+            actors_[i].currentState() == ANIM_WIND_FLOAT) {
+          setAnim(static_cast<CharId>(i), ANIM_LAND, true);
+        }
+      }
+      if (!world_.body(static_cast<CharId>(i)).grounded &&
+          world_.body(static_cast<CharId>(i)).vy > 40.0f &&
+          actors_[i].currentState() != ANIM_WIND_FLOAT &&
+          actors_[i].currentState() != ANIM_SPIN_DIZZY &&
+          scene_ != SCENE_FREEFALL_ZERO_G && scene_ != SCENE_UPSIDE_DOWN_FLOAT) {
+        setAnim(static_cast<CharId>(i), ANIM_FALL);
+      }
+    }
+  }
+
+  void recoverFinishedAnims() {
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      if (forceLock_[i]) continue;
+      CharacterActor &a = actors_[i];
+      if (!a.animFinished()) continue;
+      if (scene_ == SCENE_COZY_NAP) {
+        a.setState(ANIM_SLEEP, true);
+      } else if (scene_ == SCENE_SEED_DANCE) {
+        a.setState(ANIM_SEED_DANCE, true);
+      } else if (scene_ == SCENE_PARADE) {
+        a.setState(ANIM_WALK, true);
+      } else {
+        a.setState(ANIM_IDLE, true);
+      }
+    }
+  }
+
+  void driveAirborne() {
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      world_.setWalkDrive(static_cast<CharId>(i), 0.0f);
+    }
+  }
+
+  void lineUpForDance() {
+    world_.setWalkDrive(CHAR_BIG, (kCenterX - world_.body(CHAR_BIG).x) * 2.0f);
+    world_.setWalkDrive(CHAR_CHU, (kCenterX - 48.0f - world_.body(CHAR_CHU).x) * 2.2f);
+    world_.setWalkDrive(CHAR_CHIBI, (kCenterX + 46.0f - world_.body(CHAR_CHIBI).x) * 2.2f);
+    setAnim(CHAR_BIG, ANIM_SEED_DANCE);
+    setAnim(CHAR_CHU, ANIM_SPECIAL_A);
+    setAnim(CHAR_CHIBI, ANIM_SEED_DANCE);
+  }
+
+  bool allGrounded() const {
+    return world_.body(CHAR_BIG).grounded && world_.body(CHAR_CHU).grounded &&
+           world_.body(CHAR_CHIBI).grounded;
+  }
+
+  void rebuildRender(float t) {
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      actors_[i].fillRenderState(world_.body(static_cast<CharId>(i)), t, render_[i]);
+    }
+  }
+
+  void stashPending(const DirectorOutputs &src) {
+    for (uint8_t i = 0; i < src.sfxCount; ++i) {
+      if (pendingSfxCount_ >= 4) break;
+      pendingSfx_[pendingSfxCount_++] = src.sfxQueue[i];
+    }
+    pendingLeaf_ = pendingLeaf_ || src.leafBurst;
+    pendingAcorn_ = pendingAcorn_ || src.acornBurst;
+    pendingSparkle_ = pendingSparkle_ || src.sparkleBurst;
+    pendingNote_ = pendingNote_ || src.noteBurst;
+    if (src.puffChar >= 0) pendingPuff_ = src.puffChar;
+    if (src.screenShakeMag > pendingShake_) pendingShake_ = src.screenShakeMag;
+  }
+
+  void drainPending(DirectorOutputs &out) {
+    for (uint8_t i = 0; i < pendingSfxCount_; ++i) pushSfx(out, pendingSfx_[i]);
+    pendingSfxCount_ = 0;
+    if (pendingLeaf_) out.leafBurst = true;
+    if (pendingAcorn_) out.acornBurst = true;
+    if (pendingSparkle_) out.sparkleBurst = true;
+    if (pendingNote_) out.noteBurst = true;
+    if (pendingPuff_ >= 0) out.puffChar = pendingPuff_;
+    if (pendingShake_ > out.screenShakeMag) out.screenShakeMag = pendingShake_;
+    pendingLeaf_ = false;
+    pendingAcorn_ = false;
+    pendingSparkle_ = false;
+    pendingNote_ = false;
+    pendingPuff_ = -1;
+    pendingShake_ = 0.0f;
+  }
+
+  void fillPersistentOutputs(DirectorOutputs &out) {
+    out.weather = weather_;
+    out.activeScene = scene_;
+    out.bannerText = (bannerHold_ > 0.0f) ? bannerText_ : "";
+    if (scene_ == SCENE_UMBRELLA_RAIN) out.rainActive = true;
+    if (scene_ == SCENE_COZY_NAP && actors_[CHAR_BIG].currentState() == ANIM_SLEEP) {
+      out.zzzActive = true;
+    }
+    if (scene_ == SCENE_SEED_DANCE) out.noteBurst = true;
+    if (scene_ == SCENE_EARTHQUAKE && out.screenShakeMag < 1.0f) {
+      out.screenShakeMag = 2.4f;
+    }
+  }
+
+  PhysicsWorld world_{};
+  CharacterActor actors_[CHAR_COUNT]{};
+  ActorRenderState render_[CHAR_COUNT]{};
+  const PackedCharDesc *chars_ = nullptr;
+  const PackedAnimDesc (*anims_)[ANIM_SLOT_COUNT] = nullptr;
+  Rng rng_{};
+  TrioScene scene_ = SCENE_FREE_ROAM;
+  WeatherMood weather_ = WEATHER_SUNNY;
+  float sceneTime_ = 0.0f;
+  float idleTime_ = 0.0f;
+  float bannerHold_ = 0.0f;
+  const char *bannerText_ = "";
+  SfxId pendingSfx_[4]{};
+  uint8_t pendingSfxCount_ = 0;
+  bool pendingLeaf_ = false;
+  bool pendingAcorn_ = false;
+  bool pendingSparkle_ = false;
+  bool pendingNote_ = false;
+  int8_t pendingPuff_ = -1;
+  float pendingShake_ = 0.0f;
+  uint32_t lastGestureSeq_ = 0;
+  int autoIndex_ = 0;
+  bool spinThenDance_ = false;
+  bool forceLock_[CHAR_COUNT]{};
+};
+
+}  // namespace totoro
