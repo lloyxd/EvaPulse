@@ -82,6 +82,29 @@ public:
 #endif
   }
 
+  // Detect bus-stuck or latched-register 14-byte IMU bursts (pure C++ for unit testing).
+  static bool isCorruptedBurst14(const uint8_t buf[14]) {
+    if (!buf) return true;
+    bool allZero = true;
+    bool allOnes = true;
+    for (uint8_t i = 0; i < 14; ++i) {
+      if (buf[i] != 0x00) allZero = false;
+      if (buf[i] != 0xFF) allOnes = false;
+    }
+    if (allZero || allOnes) return true;
+    const int16_t rawAy = be16(buf[2], buf[3]);
+    const int16_t rawAz = be16(buf[4], buf[5]);
+    const int16_t rawTemp = be16(buf[6], buf[7]);
+    if (rawAy == rawAz && rawAz == rawTemp && rawTemp != 0) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool isCalibrationMagValid(float magG) {
+    return isfinite(magG) && magG >= 0.50f && magG <= 1.60f;
+  }
+
   bool readSample(ImuRawSample &out) {
     out = ImuRawSample{};
     out.valid = false;
@@ -102,17 +125,7 @@ public:
       return false;
     }
 
-    bool allZero = true;
-    bool allOnes = true;
-    for (uint8_t i = 0; i < 14; ++i) {
-      if (buf[i] != 0x00) {
-        allZero = false;
-      }
-      if (buf[i] != 0xFF) {
-        allOnes = false;
-      }
-    }
-    if (allZero || allOnes) {
+    if (isCorruptedBurst14(buf)) {
       ++errorCount_;
       ++consecutiveFails_;
       if (consecutiveFails_ >= kRecoverAfterFails) {
@@ -225,9 +238,9 @@ public:
     biasGz_ = static_cast<float>(sumGz) * inv;
 
     // Any-angle accel bias: keep the measured gravity direction, restore 1 g magnitude.
-    // This removes DC offset without assuming the board is flat on the desk.
+    // Reject corrupted calibration magnitudes outside [0.5g, 1.6g] cleanly.
     const float mag = sqrtf(meanAx * meanAx + meanAy * meanAy + meanAz * meanAz);
-    if (mag > 0.40f) {
+    if (isCalibrationMagValid(mag)) {
       const float scale = 1.0f - (1.0f / mag);
       biasAx_ = meanAx * scale;
       biasAy_ = meanAy * scale;
