@@ -58,7 +58,10 @@ public:
     gravY_ = gravY;
   }
 
-  void setFps(float fps) { fps_ = fps; }
+  void setFps(float fps) {
+    // Quantize to nearest integer FPS so strip 0-1 avoids spurious dirty redraws.
+    fps_ = (float)(int)(fps + 0.5f);
+  }
 
   void showVolume(int volume, float holdSec = 1.2f) {
     if (volume < 0) volume = 0;
