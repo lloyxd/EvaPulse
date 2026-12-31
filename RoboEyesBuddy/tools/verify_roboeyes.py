@@ -221,18 +221,29 @@ def read_available(ser: "serial.Serial", log: SessionLog, window_s: float) -> Li
 
 def wait_for_banner(ser: "serial.Serial", log: SessionLog, timeout_s: float) -> Tuple[bool, str]:
     deadline = time.time() + timeout_s
+    seen_marker: Optional[str] = None
+    ready_deadline = deadline
     while time.time() < deadline:
         lines = read_available(ser, log, 0.25)
         blob = "\n".join(lines).lower() + "\n" + log.joined().lower()
         crash = log.crashed()
         if crash:
             return False, f"crash during boot ({crash})"
-        for marker in BANNER_MARKERS:
-            if marker in blob:
-                return True, marker
+        if seen_marker is None:
+            for marker in BANNER_MARKERS:
+                if marker in blob:
+                    seen_marker = marker
+                    # Allow setup() to finish MPU-6050 reset + calibration before CLI commands.
+                    ready_deadline = min(deadline, time.time() + 2.5)
+                    break
+        if seen_marker is not None:
+            if "ready!" in blob or time.time() >= ready_deadline:
+                return True, seen_marker
         if lines:
             continue
     blob = log.joined().lower()
+    if seen_marker is not None:
+        return True, seen_marker
     for marker in BANNER_MARKERS:
         if marker in blob:
             return True, marker
@@ -476,7 +487,11 @@ def check_event(
     mood_hit = any(n.lower() in blob for n in mood_needles)
     sfx_hit = any(n.lower() in blob for n in sfx_needles)
     if mood_hit and sfx_hit:
-        return CheckResult(cmd, True, lines[-1][:90])
+        matched = next(
+            (ln for ln in lines if any(n.lower() in ln.lower() for n in mood_needles)),
+            lines[-1],
+        )
+        return CheckResult(cmd, True, matched[:90])
     missing = []
     if not mood_hit:
         missing.append("mood")
