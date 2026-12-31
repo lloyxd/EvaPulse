@@ -84,7 +84,7 @@
 #define TFT_SPI_HZ       27000000UL
 
 // I2C & Audio defaults
-#define MPU_I2C_HZ       400000UL
+#define MPU_I2C_HZ       100000UL
 #define MPU_ADDR_PRIMARY 0x68
 #define MPU_ADDR_ALT     0x69
 
