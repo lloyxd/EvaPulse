@@ -88,7 +88,7 @@ static uint32_t lastLoggedGestureSeq = 0;
 static TrioScene lastLoggedScene = SCENE_FREE_ROAM;
 static float rainSpawnAccum = 0.0f;
 static float zzzSpawnAccum = 0.0f;
-static char telemetryBuf[384];
+static char telemetryBuf[512];
 
 // BOOT button debouncing (short press = cycle interactive scene, hold = step volume)
 static bool bootLastRaw = false;
