@@ -10,6 +10,7 @@ Each subsystem is developed on its own branch before merging into `main`:
 | --- | --- |
 | `main` | Stable project baseline, documentation, and merged milestones |
 | `docs/design-plan` | Product roadmap, feature specs, UI/UX concepts, and system design docs |
+| `feat/display-st7789-2inch` | 2.0" `240×320` `ST7789V` video player + **TotoroBuddy** interactive LinkClick cel trio (`ST7789V` + `MAX98357A` + `MPU-6050`) |
 | `feat/video-display` | 1.44" `128×128` SPI TFT (`ST7735S`) video player, MJPEG converter, and display diagnostics |
 | `feat/audio-playback` | `MAX98357A` I2S audio amplifier and MP3 playback |
 | `feat/av-integration` | *(Planned)* Combined audio + video firmware with modular board config |
