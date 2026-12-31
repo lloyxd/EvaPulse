@@ -61,7 +61,7 @@ The verified fix, now in firmware:
 
 After this tuning, live `verify_hardware.py` on `COM5` logged **zero task-watchdog warnings** and a clean Serial stream (`13/14` checks; the leftover boot-temp print is a setup-order issue, not an I2C NACK).
 
-If `imu` still reports offline: reseat SDA/SCL, confirm `AD0`, try `VCC` on `VIN` (the clone LDO still keeps the bus at 3.3 V).
+If `imu` still reports offline: reseat SDA/SCL, confirm `AD0`, try `VCC` on `VIN` (the clone LDO still keeps the bus at 3.3 V). Remaining NACKs and false 8 g spikes after this 100 kHz tuning were breadboard SPI→I2C crosstalk; see [§4](#4-breadboard-spii2c-crosstalk-root-cause--spi-quiet-window-fix).
 
 ### Temperature formula: `0x68` vs `0x70`
 
@@ -104,7 +104,29 @@ If jumper wires glitch at 27 MHz, drop to `spi 16` or `spi 8`. `test` draws RGB 
 
 ---
 
-## 4. MAX98357A I2S + 0.5 W speaker
+## 4. Breadboard SPI→I2C Crosstalk Root Cause & SPI-Quiet-Window Fix
+
+On the **ESP32 DevKit V1**, `GPIO 23` (SPI MOSI @ **27 MHz**) sits physically adjacent to `GPIO 22` (I2C SCL) and `GPIO 21` (I2C SDA). Breadboard jumpers couple those edges into the MPU bus.
+
+Polling the MPU-6050/6500 from **Core 0** concurrently with 27 MHz SPI bursts produced:
+
+- I2C **NACKs** (`err` climbing, `imu` dropping offline)
+- false **8 g** accel spikes
+- nonsense die temperature from corrupted `0x3B` bursts
+
+The verified firmware fix keeps the same wiring:
+
+| Knob | Value | Why |
+| --- | --- | --- |
+| I2C sample window | Core 1 **inter-frame + mid-frame SPI-quiet window** | MPU reads run only while MOSI is idle |
+| Bus recovery | **9 SCL clocks** with SDA released, then STOP, then `Wire.begin` | Clocks a slave that is holding SDA low |
+| Sample guard | Reject `0x00` / `0xFF` outlier bursts | Crosstalk fills the 14-byte read with stuck-low or stuck-high bytes |
+
+After this change, live `COM5` IMU telemetry stayed at **`err=0`** with an accurate **`~35.6°C`** die temperature. The display still streams at 27 MHz. No jumper was moved.
+
+---
+
+## 5. MAX98357A I2S + 0.5 W speaker
 
 | MAX98357A pin | ESP32 DevKit V1 | Notes |
 | --- | --- | --- |
@@ -138,7 +160,7 @@ BOOT hold cycles volume steps `{25, 42, 62, 82, 15}`. Stay at 42% on USB; use a 
 
 ---
 
-## 5. Flash / Serial checklist
+## 6. Flash / Serial checklist
 
 ```powershell
 $cli = "C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
@@ -165,7 +187,7 @@ IMU online=1 addr=0x68 who=0x70 ... |a|=0.998g ... temp=...C
 
 ---
 
-## 6. Pin conflict reminders
+## 7. Pin conflict reminders
 
 | Bus | Pins | Peripheral |
 | --- | --- | --- |
@@ -175,3 +197,29 @@ IMU online=1 addr=0x68 who=0x70 ... |a|=0.998g ... temp=...C
 | BOOT | 0 | Scene cycle / volume |
 
 `board_pins.h` also carries ESP32-S3 and ESP32-C3 maps. Recheck TFT `VCC` on those modules; many want 3V3 logic and a separate backlight pin.
+
+---
+
+## 8. Wave 7 closure of concurrency / safety findings
+
+[`AUDIT_CONCURRENCY_SAFETY.md`](AUDIT_CONCURRENCY_SAFETY.md) listed one P0 and fourteen P1 items. Wave 7 closed every one of them in firmware:
+
+| ID | Finding | Closed by |
+| --- | --- | --- |
+| **P0-1** | `cal` ran MPU I2C on Core 1 while the motion task owned `Wire` | Recalibration is posted to the Core 0 motion task; Core 1 never touches `Wire` after `startTask()` |
+| **P1-1** | Core 1 read live MPU / mixer fields without synchronization | IMU identity/error counters, mixer peak, active-voice count, volume, and mute are published as atomics or mux-protected snapshots |
+| **P1-2** | Axis-map writes raced `readSample` | Axis map updates run on the motion task (or under the existing mux) |
+| **P1-3** | Motion critical section covered filter + gesture + metrics | Filter/detector run unlocked on Core 0; the mux covers snapshot / raw / metrics publish only |
+| **P1-4** | I2C recovery did not clock a stuck slave off the bus | 9-SCL + STOP recovery, Core 0 only |
+| **P1-5** | JSON telemetry could overflow `telemetryBuf[384]` | Buffer raised to 512 bytes |
+| **P1-6** | `spi nan` bypassed the MHz clamp | Non-finite `spi` values are rejected |
+| **P1-7** | RLE decoder walked the blob with no end pointer | Blitter receives blob length and aborts out-of-range rows / offsets |
+| **P1-8** | Audio task stack was tight; no high-water check | PCM scratch moved to BSS, audio stack raised, high-water logged after boot |
+| **P1-9** | Audio task yielded only on silence or I2S failure | Explicit yield after each block so `IDLE0` stays schedulable |
+| **P1-10** | `presentFrame` waited forever on the compositor | Ready wait uses a timeout, then invalidates strips and falls back to the synchronous path |
+| **P1-11** | USB 5 V brownout at high volume / stacked voices | USB volume cap unless a powered-rail flag is set; amp stays on the documented 42% default |
+| **P1-12** | `play()` stored unsanitized SFX gain | Same sanitizer as melody: non-finite → 1.0, clamp `[0, 1]` |
+| **P1-13** | `Serial.printf` from the motion task vs Core 1 Serial | Recovery/calibration set an atomic flag; Core 1 prints the message |
+| **P1-14** | Async compositor job used a binary semaphore without a generation count | Job/ready handshake carries a strip generation; actor/state buffers stay in static storage for `presentFrame` |
+
+The SPI-quiet-window IMU path in [§4](#4-breadboard-spii2c-crosstalk-root-cause--spi-quiet-window-fix) is the live-hardware companion to P1-4: I2C stays off the 27 MHz MOSI bursts, and a stuck bus still gets 9 SCL clocks.
