@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <cmath>
 
 namespace totoro {
 
@@ -82,6 +83,7 @@ inline float triWave(float phase01) {
 // Soft-clipping cubic limiter. Maps safely into [-0.95, +0.95] so the 0.5 W
 // speaker and USB 5 V rail never see harsh digital clipping.
 inline float softLimit(float x) {
+  if (!std::isfinite(x)) return 0.0f;
   float z = x;
   if (z > 1.5f) z = 1.5f;
   if (z < -1.5f) z = -1.5f;
