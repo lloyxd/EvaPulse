@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <math.h>
+#include <cmath>
 
 #include "../app_types.h"
 #include "../board_pins.h"
@@ -64,6 +65,9 @@ inline uint16_t readU16LE(const uint8_t *p) {
 }
 
 inline int16_t gfxRoundToI16(float v) {
+  if (!std::isfinite(v)) return 0;
+  if (v < -32000.0f) v = -32000.0f;
+  if (v > 32000.0f) v = 32000.0f;
   return (int16_t)((v >= 0.0f) ? (v + 0.5f) : (v - 0.5f));
 }
 
@@ -136,6 +140,10 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
       const int count = (int)(op - 0x80) + 1;
       if (blobEnd && row >= blobEnd) break;
       const uint8_t colorIdx = *row++;
+      if (colorIdx >= paletteLen) {
+        srcX += count;
+        continue;
+      }
       if (colorIdx != 0 && colorIdx < paletteLen) {
         const uint16_t color = paletteBE[colorIdx];
         int n = count;
@@ -182,7 +190,8 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
     for (int i = 0; i < count && srcX < (int)bboxW; ++i, ++srcX) {
       if (blobEnd && row >= blobEnd) return;
       const uint8_t colorIdx = *row++;
-      if (colorIdx == 0 || colorIdx >= paletteLen) continue;
+      if (colorIdx >= paletteLen) continue;
+      if (colorIdx == 0) continue;
       const int canonX = (int)bboxX + srcX;
       const int destX = facingLeft
                             ? (int)originX + ((int)frameW - 1 - canonX)
@@ -206,6 +215,7 @@ inline void blitRleSpriteToStrip(uint16_t *stripBuf, int16_t stripY, int16_t str
   if (stripH <= 0 || stripW <= 0) return;
   if (frame.bbox_w == 0 || frame.bbox_h == 0) return;
   if (charDesc.frame_w == 0 || charDesc.frame_h == 0) return;
+  if (charDesc.palette_len == 0) return;
 
   const uint8_t *blobEnd = nullptr;
   if (blobSize > 0) {
@@ -241,7 +251,7 @@ inline void blitRleSpriteToStrip(uint16_t *stripBuf, int16_t stripY, int16_t str
 
   const uint8_t *frameBase = blob + frame.data_offset;
   const uint8_t *rowTable = frameBase + frame.row_table_off;
-  const uint8_t paletteLen = charDesc.palette_len ? charDesc.palette_len : 1;
+  const uint8_t paletteLen = charDesc.palette_len;
   const float invSquashY = 1.0f / squashY;
 
   for (int16_t destY = destTop; destY <= destBot; ++destY) {
