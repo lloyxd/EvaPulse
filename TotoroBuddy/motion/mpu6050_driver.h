@@ -388,7 +388,8 @@ private:
   bool readRegs(uint8_t reg, uint8_t *buf, uint8_t len) {
     Wire.beginTransmission(addr_);
     Wire.write(reg);
-    if (Wire.endTransmission(false) != 0) {
+    // Clean STOP avoids ESP-IDF 5.x + MPU-6500 clone repeated-START stale-byte latching.
+    if (Wire.endTransmission(true) != 0) {
       return false;
     }
     const uint8_t got = static_cast<uint8_t>(Wire.requestFrom(addr_, len));
