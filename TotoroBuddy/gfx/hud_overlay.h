@@ -25,7 +25,10 @@ public:
         volume_(AUDIO_INIT_VOL),
         badgeHold_(0.0f),
         volumeHold_(0.0f),
-        highlight_(0.0f) {
+        highlight_(0.0f),
+        audioActive_(false),
+        audioLevel_(0.0f),
+        shakeEnergy_(0.0f) {
     badge_[0] = '\0';
     setBadge("IDLE");
   }
@@ -62,6 +65,19 @@ public:
     if (volume > AUDIO_MAX_VOL) volume = AUDIO_MAX_VOL;
     volume_ = volume;
     volumeHold_ = holdSec;
+  }
+
+  void setAudioActive(bool active, float level = 0.0f) {
+    audioActive_ = active;
+    if (level < 0.0f) level = 0.0f;
+    if (level > 1.0f) level = 1.0f;
+    audioLevel_ = level;
+  }
+
+  void setShakeEnergy(float energy) {
+    if (energy < 0.0f) energy = 0.0f;
+    if (energy > 1.0f) energy = 1.0f;
+    shakeEnergy_ = energy;
   }
 
   void update(float dtSec) {
@@ -121,6 +137,9 @@ private:
   float badgeHold_;
   float volumeHold_;
   float highlight_;
+  bool audioActive_;
+  float audioLevel_;
+  float shakeEnergy_;
   char badge_[12];
 
   static const uint8_t *glyph(char ch) {
@@ -299,7 +318,8 @@ private:
     const int16_t cx = (int16_t)(stripW - 28);
     const int16_t cy = 12;
     const int16_t r = 8;  // 16px ring
-    const uint16_t ring = rgb565BE(220, 228, 220);
+    const uint8_t heat = (uint8_t)(shakeEnergy_ * 255.0f + 0.5f);
+    const uint16_t ring = blendBE(rgb565BE(220, 228, 220), rgb565BE(255, 168, 56), heat);
     const uint16_t fill = rgb565BE(24, 32, 36);
     const uint16_t dot = rgb565BE(255, 210, 72);
 
@@ -337,8 +357,50 @@ private:
     if (fps > 99) fps = 99;
     snprintf(buf, sizeof(buf), "%df", fps);
     const int tw = textWidth(buf);
-    drawText(stripBuf, stripY, stripH, stripW, (int16_t)(stripW - 18 - tw), 18, buf,
+    const int16_t fpsX = (int16_t)(stripW - 18 - tw);
+    drawText(stripBuf, stripY, stripH, stripW, fpsX, 18, buf,
              rgb565BE(230, 236, 220));
+    if (audioActive_) drawSpeakerIcon(stripBuf, stripY, stripH, stripW, fpsX);
+  }
+
+  void drawSpeakerIcon(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
+                       int16_t stripW, int16_t fpsX) const {
+    const int16_t ix = (int16_t)(fpsX - 9);
+    const int16_t iy = 18;
+    const uint16_t ink = rgb565BE(168, 224, 255);
+    // Tiny speaker cone: 2px body + flared horn.
+    plotStripPixel(stripBuf, stripY, stripH, stripW, ix, (int16_t)(iy + 2), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, ix, (int16_t)(iy + 3), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, ix, (int16_t)(iy + 4), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 1),
+                   (int16_t)(iy + 1), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 1),
+                   (int16_t)(iy + 2), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 1),
+                   (int16_t)(iy + 3), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 1),
+                   (int16_t)(iy + 4), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 1),
+                   (int16_t)(iy + 5), ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 2), iy, ink);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 2),
+                   (int16_t)(iy + 6), ink);
+
+    const int waves = (audioLevel_ > 0.66f) ? 3 : ((audioLevel_ > 0.28f) ? 2 : 1);
+    plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 4),
+                   (int16_t)(iy + 3), ink);
+    if (waves >= 2) {
+      plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 5),
+                     (int16_t)(iy + 2), ink);
+      plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 5),
+                     (int16_t)(iy + 4), ink);
+    }
+    if (waves >= 3) {
+      plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 6),
+                     (int16_t)(iy + 1), ink);
+      plotStripPixel(stripBuf, stripY, stripH, stripW, (int16_t)(ix + 6),
+                     (int16_t)(iy + 5), ink);
+    }
   }
 
   void drawVolumeBar(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
