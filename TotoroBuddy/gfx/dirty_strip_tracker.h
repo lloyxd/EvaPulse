@@ -87,21 +87,22 @@ private:
     }
   }
 
-  // FNV-1a over packed 32-bit words (two RGB565 pixels). Portable loads so
-  // ESP32 never takes an unaligned-access fault.
+  // Unrolled FNV-1a over packed 32-bit words (4 RGB565 pixels per iteration).
+  // Preserves exact single-pixel change detection with lower ESP32 loop overhead.
   static uint32_t hashStripWords(const uint16_t *pixels, size_t count) {
-    uint32_t h = 2166136261u;
+    uint32_t h1 = 2166136261u;
+    uint32_t h2 = 2166136261u ^ 0x9E3779B9u;
     size_t i = 0;
-    for (; i + 1 < count; i += 2) {
-      const uint32_t word =
-          (uint32_t)pixels[i] | ((uint32_t)pixels[i + 1] << 16);
-      h ^= word;
-      h *= 16777619u;
+    for (; i + 3 < count; i += 4) {
+      const uint32_t w0 = (uint32_t)pixels[i] | ((uint32_t)pixels[i + 1] << 16);
+      const uint32_t w1 = (uint32_t)pixels[i + 2] | ((uint32_t)pixels[i + 3] << 16);
+      h1 = (h1 ^ w0) * 16777619u;
+      h2 = (h2 ^ w1) * 16777619u;
     }
-    if (i < count) {
-      h ^= (uint32_t)pixels[i];
-      h *= 16777619u;
+    for (; i < count; ++i) {
+      h1 = (h1 ^ (uint32_t)pixels[i]) * 16777619u;
     }
+    uint32_t h = h1 ^ (h2 * 16777619u);
     h ^= (uint32_t)count;
     h *= 16777619u;
     return h;
