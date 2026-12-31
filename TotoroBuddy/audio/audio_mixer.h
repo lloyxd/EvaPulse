@@ -7,6 +7,7 @@
 #pragma once
 
 #include <atomic>
+#include <cmath>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -59,17 +60,18 @@ public:
         volNow_(0.0f),
         volTarget_(0.0f),
         peak_(0.0f),
+        activeVoiceCount_(0),
         triggered_(0),
         writeIdx_(0),
         readIdx_(0),
         eq_(),
         musicBox_(),
         lastStats_(),
-        eqWantEnabled_(true),
+        eqEnabled_(true),
         melodyOp_(kMelodyOpNone),
         melodyId_((uint8_t)MELODY_NONE),
         melodyGainMilli_(420),
-        melodyPlayingFlag_(false)
+        melodyPlaying_(false)
 #ifdef ARDUINO
         ,
         task_(nullptr)
@@ -89,8 +91,11 @@ public:
   bool begin(int initVolPct = AUDIO_INIT_VOL) {
     sampleHz_ = (uint32_t)AUDIO_SAMPLE_HZ;
     setVolumePercent(initVolPct);
-    volNow_ = muted_ ? 0.0f : volTarget_;
-    peak_ = 0.0f;
+    volNow_ = muted_.load(std::memory_order_relaxed)
+                  ? 0.0f
+                  : volTarget_.load(std::memory_order_relaxed);
+    peak_.store(0.0f, std::memory_order_relaxed);
+    activeVoiceCount_.store(0, std::memory_order_relaxed);
     triggered_.store(0, std::memory_order_relaxed);
     writeIdx_.store(0, std::memory_order_relaxed);
     readIdx_.store(0, std::memory_order_relaxed);
@@ -102,12 +107,12 @@ public:
       lastTriggerMs_[i].store(kNeverTriggered, std::memory_order_relaxed);
     }
     eq_.reset(sampleHz_);
-    eq_.setEnabled(eqWantEnabled_.load(std::memory_order_acquire));
+    eq_.setEnabled(eqEnabled_.load(std::memory_order_relaxed));
     musicBox_.reset(sampleHz_);
     melodyOp_.store(kMelodyOpNone, std::memory_order_relaxed);
     melodyId_.store((uint8_t)MELODY_NONE, std::memory_order_relaxed);
     melodyGainMilli_.store(420, std::memory_order_relaxed);
-    melodyPlayingFlag_.store(false, std::memory_order_release);
+    melodyPlaying_.store(false, std::memory_order_relaxed);
     clearBlockStats();
     begun_ = out_.begin(sampleHz_);
     return begun_;
@@ -117,9 +122,9 @@ public:
 #ifdef ARDUINO
     if (task_ != nullptr) return;
     if (!begun_) {
-      if (!begin(volPct_)) return;
+      if (!begin(volPct_.load(std::memory_order_relaxed))) return;
     }
-    xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 4096, this, 2, &task_, 0);
+    xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 6144, this, 2, &task_, 0);
 #endif
   }
 
@@ -133,7 +138,9 @@ public:
     const uint32_t r = readIdx_.load(std::memory_order_acquire);
     if ((w - r) >= (uint32_t)kQueue) return false;
 
-    if (!(pitchScale > 0.0f) || pitchScale != pitchScale) pitchScale = 1.0f;
+    if (!std::isfinite(gain)) gain = 1.0f;
+    gain = dspClamp(gain, 0.0f, 1.5f);
+    if (!std::isfinite(pitchScale)) pitchScale = 1.0f;
     pitchScale = dspClamp(pitchScale, 0.65f, 1.55f);
 
     queue_[w % (uint32_t)kQueue].id = id;
@@ -147,18 +154,18 @@ public:
 
   void playMelody(MelodyId id, float gain = 0.42f) {
     if (id <= MELODY_NONE || id >= MELODY_COUNT) return;
-    if (!(gain > 0.0f) || gain != gain) gain = 0.42f;
-    gain = dspClamp(gain, 0.0f, 1.0f);
+    if (!std::isfinite(gain)) gain = 1.0f;
+    gain = dspClamp(gain, 0.0f, 1.5f);
     uint32_t milli = (uint32_t)(gain * 1000.0f + 0.5f);
     if (milli > 1000u) milli = 1000u;
     melodyId_.store((uint8_t)id, std::memory_order_relaxed);
     melodyGainMilli_.store(milli, std::memory_order_relaxed);
-    melodyPlayingFlag_.store(true, std::memory_order_release);
+    melodyPlaying_.store(true, std::memory_order_relaxed);
     melodyOp_.store(kMelodyOpPlay, std::memory_order_release);
   }
 
   void stopMelody() {
-    melodyPlayingFlag_.store(false, std::memory_order_release);
+    melodyPlaying_.store(false, std::memory_order_relaxed);
     melodyOp_.store(kMelodyOpStop, std::memory_order_release);
   }
 
@@ -166,36 +173,41 @@ public:
     const uint8_t op = melodyOp_.load(std::memory_order_acquire);
     if (op == kMelodyOpStop) return false;
     if (op == kMelodyOpPlay) return true;
-    return melodyPlayingFlag_.load(std::memory_order_acquire);
+    return melodyPlaying_.load(std::memory_order_relaxed);
   }
 
   void setEqEnabled(bool en) {
-    eqWantEnabled_.store(en, std::memory_order_release);
+    eqEnabled_.store(en, std::memory_order_relaxed);
   }
 
   bool eqEnabled() const {
-    return eqWantEnabled_.load(std::memory_order_acquire);
+    return eqEnabled_.load(std::memory_order_relaxed);
   }
 
   void setVolumePercent(int pct) {
     if (pct < 0) pct = 0;
     if (pct > AUDIO_MAX_VOL) pct = AUDIO_MAX_VOL;
-    volPct_ = pct;
-    volTarget_ = muted_ ? 0.0f : ((float)volPct_ / (float)AUDIO_MAX_VOL);
+    volPct_.store(pct, std::memory_order_relaxed);
+    const bool muted = muted_.load(std::memory_order_relaxed);
+    volTarget_.store(muted ? 0.0f : ((float)pct / (float)AUDIO_MAX_VOL),
+                     std::memory_order_relaxed);
   }
 
-  int volumePercent() const { return volPct_; }
+  int volumePercent() const { return volPct_.load(std::memory_order_relaxed); }
 
   void setMuted(bool muted) {
-    muted_ = muted;
-    volTarget_ = muted_ ? 0.0f : ((float)volPct_ / (float)AUDIO_MAX_VOL);
+    muted_.store(muted, std::memory_order_relaxed);
+    const int pct = volPct_.load(std::memory_order_relaxed);
+    volTarget_.store(muted ? 0.0f : ((float)pct / (float)AUDIO_MAX_VOL),
+                     std::memory_order_relaxed);
   }
 
-  bool isMuted() const { return muted_; }
+  bool isMuted() const { return muted_.load(std::memory_order_relaxed); }
 
   bool isPlaying() const {
-    return (activeVoiceCount() > 0 || musicBox_.isPlaying() || melodyPlaying()) &&
-           !muted_ && volPct_ > 0;
+    return (activeVoiceCount() > 0 || melodyPlaying()) &&
+           !muted_.load(std::memory_order_relaxed) &&
+           volumePercent() > 0;
   }
 
   void renderBlock(int16_t *interleavedStereo, size_t frameCount) {
@@ -206,6 +218,7 @@ public:
 
     const float sr = (float)(sampleHz_ ? sampleHz_ : (uint32_t)AUDIO_SAMPLE_HZ);
     const float rampStep = 1.0f / (0.012f * sr);  // ~12 ms full-scale ramp
+    const float volTarget = volTarget_.load(std::memory_order_relaxed);
     float peak = 0.0f;
 
     for (size_t f = 0; f < frameCount; ++f) {
@@ -219,15 +232,16 @@ public:
 
       mix = eq_.process(mix);
 
-      if (volNow_ < volTarget_) {
+      if (volNow_ < volTarget) {
         volNow_ += rampStep;
-        if (volNow_ > volTarget_) volNow_ = volTarget_;
-      } else if (volNow_ > volTarget_) {
+        if (volNow_ > volTarget) volNow_ = volTarget;
+      } else if (volNow_ > volTarget) {
         volNow_ -= rampStep;
-        if (volNow_ < volTarget_) volNow_ = volTarget_;
+        if (volNow_ < volTarget) volNow_ = volTarget;
       }
 
       float s = mix * volNow_;
+      s *= 0.85f;  // USB 5 V brownout headroom before the limiter
       s = softLimit(s);
       const float a = dspAbs(s);
       if (a > peak) peak = a;
@@ -239,24 +253,25 @@ public:
       interleavedStereo[f * 2u] = o;
       interleavedStereo[f * 2u + 1u] = o;
     }
-    peak_ = peak;
-    melodyPlayingFlag_.store(musicBox_.isPlaying(), std::memory_order_release);
+    peak_.store(peak, std::memory_order_relaxed);
+    melodyPlaying_.store(musicBox_.isPlaying(), std::memory_order_relaxed);
+    int live = 0;
+    for (int i = 0; i < kVoices; ++i) {
+      if (voices_[i].active) ++live;
+    }
+    activeVoiceCount_.store(live, std::memory_order_relaxed);
     recordBlockStats(interleavedStereo, frameCount);
   }
 
   int activeVoiceCount() const {
-    int n = 0;
-    for (int i = 0; i < kVoices; ++i) {
-      if (voices_[i].active) ++n;
-    }
-    return n;
+    return activeVoiceCount_.load(std::memory_order_relaxed);
   }
 
   uint32_t totalTriggered() const {
     return triggered_.load(std::memory_order_relaxed);
   }
 
-  float peakLevel() const { return peak_; }
+  float peakLevel() const { return peak_.load(std::memory_order_relaxed); }
 
   const BlockStats &lastBlockStats() const { return lastStats_; }
 
@@ -298,7 +313,7 @@ private:
     const uint8_t op = melodyOp_.exchange(kMelodyOpNone, std::memory_order_acq_rel);
     if (op == kMelodyOpStop) {
       musicBox_.stop();
-      melodyPlayingFlag_.store(false, std::memory_order_release);
+      melodyPlaying_.store(false, std::memory_order_relaxed);
       return;
     }
     if (op == kMelodyOpPlay) {
@@ -306,17 +321,17 @@ private:
       const uint32_t milli = melodyGainMilli_.load(std::memory_order_relaxed);
       const float gain = (float)milli / 1000.0f;
       musicBox_.start(id, gain);
-      melodyPlayingFlag_.store(musicBox_.isPlaying(), std::memory_order_release);
+      melodyPlaying_.store(musicBox_.isPlaying(), std::memory_order_relaxed);
     }
   }
 
   void applyEqEnable() {
-    const bool want = eqWantEnabled_.load(std::memory_order_acquire);
+    const bool want = eqEnabled_.load(std::memory_order_relaxed);
     if (want != eq_.enabled()) eq_.setEnabled(want);
   }
 
   void recordBlockStats(const int16_t *interleavedStereo, size_t frameCount) {
-    float mono[kBlockFrames];
+    float *mono = diagMono_;
     size_t offset = 0;
     AudioSignalStats combined;
     combined.rms = 0.0f;
@@ -409,23 +424,15 @@ private:
   }
 
   void taskLoop() {
-    int16_t block[kBlockFrames * 2u];
-    uint32_t silentBlocks = 0;
+    uint32_t blocksSinceYield = 0;
     for (;;) {
-      renderBlock(block, kBlockFrames);
-      const bool wrote = out_.writeStereoBlock(block, kBlockFrames);
-      const bool silent = peak_ <= 0.0f;
-      if (!wrote) {
-        silentBlocks = 0;
+      renderBlock(taskBlock_, kBlockFrames);
+      const bool wrote = out_.writeStereoBlock(taskBlock_, kBlockFrames);
+      const bool silent = peak_.load(std::memory_order_relaxed) <= 0.0f;
+      ++blocksSinceYield;
+      if (!wrote || silent || blocksSinceYield >= 8u) {
+        blocksSinceYield = 0;
         vTaskDelay(1);
-      } else if (silent) {
-        ++silentBlocks;
-        if (silentBlocks >= 16u) {
-          silentBlocks = 0;
-          vTaskDelay(1);
-        }
-      } else {
-        silentBlocks = 0;
       }
     }
   }
@@ -438,22 +445,25 @@ private:
   std::atomic<uint32_t> lastTriggerMs_[SFX_COUNT];
   bool begun_;
   uint32_t sampleHz_;
-  int volPct_;
-  bool muted_;
+  std::atomic<int> volPct_;
+  std::atomic<bool> muted_;
   float volNow_;
-  float volTarget_;
-  float peak_;
+  std::atomic<float> volTarget_;
+  std::atomic<float> peak_;
+  std::atomic<int> activeVoiceCount_;
   std::atomic<uint32_t> triggered_;
   std::atomic<uint32_t> writeIdx_;
   std::atomic<uint32_t> readIdx_;
   SmallSpeakerEq eq_;
   MusicBoxSequencer musicBox_;
   BlockStats lastStats_;
-  std::atomic<bool> eqWantEnabled_;
+  std::atomic<bool> eqEnabled_;
   std::atomic<uint8_t> melodyOp_;
   std::atomic<uint8_t> melodyId_;
   std::atomic<uint32_t> melodyGainMilli_;
-  std::atomic<bool> melodyPlayingFlag_;
+  std::atomic<bool> melodyPlaying_;
+  int16_t taskBlock_[kBlockFrames * 2u];
+  float diagMono_[kBlockFrames];
 #ifdef ARDUINO
   TaskHandle_t task_;
 #endif
