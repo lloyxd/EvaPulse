@@ -41,6 +41,10 @@ CPP_SUITES = (
     "test_stress_imu.cpp",
     "test_stress_physics.cpp",
     "test_stress_audio.cpp",
+    "test_p2_audio_hardening.cpp",
+    "test_p2_motion_cli.cpp",
+    "test_p2_rle_guards.cpp",
+    "test_soot_sprites.cpp",
 )
 
 PYTHON_UNITTEST_SUITES = (
