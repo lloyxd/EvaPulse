@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../app_types.h"
+#include "motion_profiles.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -110,6 +111,14 @@ public:
     if (detectRock(motion, rockCrossings, nowMs)) return;
     detectSleep(motion, nowMs);
   }
+
+  void setSensitivity(SensitivityPreset p) {
+    preset_ = clampSensitivity(p);
+    thr_ = thresholdsFor(preset_);
+  }
+
+  SensitivityPreset sensitivity() const { return preset_; }
+  const MotionThresholds &thresholds() const { return thr_; }
 
   MotionGesture lastGesture() const { return lastGesture_; }
   float lastIntensity() const { return lastIntensity_; }
@@ -273,7 +282,7 @@ private:
   }
 
   bool detectFreefall(const MotionState &m, uint32_t nowMs) {
-    if (m.total_accel_g < 0.38f) {
+    if (m.total_accel_g < thr_.freefallG) {
       const uint32_t add = 5;  // detector is ticked near 200 Hz; also works if nowMs jumps
       if (lastNowMs_ != 0 && nowMs > lastFreefallSampleMs_) {
         const uint32_t dt = elapsed(nowMs, lastFreefallSampleMs_);
@@ -285,7 +294,8 @@ private:
       if (freefallMs_ >= kFreefallHoldMs && !freefallLatched_ && cooled(nowMs, lastFreefallMs_, kFreefallCooldownMs)) {
         freefallLatched_ = true;
         lastFreefallMs_ = nowMs;
-        const float intensity = clampf((0.38f - m.total_accel_g) / 0.38f, 0.45f, 1.0f);
+        const float span = thr_.freefallG > 1.0e-6f ? thr_.freefallG : 1.0e-6f;
+        const float intensity = clampf((thr_.freefallG - m.total_accel_g) / span, 0.45f, 1.0f);
         emit(GESTURE_FREEFALL, intensity);
         return true;
       }
@@ -298,7 +308,7 @@ private:
   }
 
   bool detectShakeHard(const MotionState &m, uint8_t crossings, uint32_t nowMs) {
-    const bool magHit = m.lin_mag > 1.35f;
+    const bool magHit = m.lin_mag > thr_.shakeHardLinG;
     const bool energyHit = m.shake_energy > 0.72f;
     const bool jerkOsc = (m.jerk_g_per_s > 22.0f && crossings >= 2);
     if (!(magHit || energyHit || jerkOsc)) {
@@ -308,7 +318,7 @@ private:
       return false;
     }
     lastShakeHardMs_ = nowMs;
-    float intensity = 0.70f + 0.30f * clampf((m.lin_mag - 1.35f) / 1.20f, 0.0f, 1.0f);
+    float intensity = 0.70f + 0.30f * clampf((m.lin_mag - thr_.shakeHardLinG) / 1.20f, 0.0f, 1.0f);
     if (m.shake_energy > intensity) {
       intensity = 0.70f + 0.30f * clampf((m.shake_energy - 0.72f) / 0.28f, 0.0f, 1.0f);
     }
@@ -317,7 +327,7 @@ private:
   }
 
   bool detectShakeMild(const MotionState &m, uint8_t crossings, uint32_t nowMs) {
-    const bool magOsc = (m.lin_mag > 0.55f && crossings >= 1);
+    const bool magOsc = (m.lin_mag > thr_.shakeMildLinG && crossings >= 1);
     const bool energyHit = m.shake_energy > 0.32f;
     if (!(magOsc || energyHit)) {
       return false;
@@ -332,7 +342,7 @@ private:
       return false;
     }
     lastShakeMildMs_ = nowMs;
-    float intensity = 0.30f + 0.40f * clampf((m.lin_mag - 0.55f) / 0.80f, 0.0f, 1.0f);
+    float intensity = 0.30f + 0.40f * clampf((m.lin_mag - thr_.shakeMildLinG) / 0.80f, 0.0f, 1.0f);
     if (m.shake_energy > 0.32f) {
       const float e = 0.30f + 0.40f * clampf((m.shake_energy - 0.32f) / 0.40f, 0.0f, 1.0f);
       if (e > intensity) intensity = e;
@@ -342,7 +352,7 @@ private:
   }
 
   bool detectTap(const MotionState &m, uint32_t nowMs) {
-    const bool impulse = (m.jerk_g_per_s > 18.0f || m.lin_mag > 0.48f);
+    const bool impulse = (m.jerk_g_per_s > thr_.tapJerkGps || m.lin_mag > thr_.tapLinG);
     const bool quiet = (m.lin_mag < 0.22f && m.jerk_g_per_s < 10.0f);
     if (quiet) {
       knockArmed_ = true;
@@ -393,7 +403,7 @@ private:
 
   bool detectSpin(const MotionState &m, uint32_t nowMs) {
     const float gz = m.gz_dps;
-    const int s = signf(gz, 145.0f);
+    const int s = signf(gz, thr_.spinDps);
     if (s == 0) {
       spinMs_ = 0;
       spinSign_ = 0;
@@ -426,10 +436,12 @@ private:
   }
 
   bool detectTilt(const MotionState &m, uint32_t nowMs) {
-    const bool left = m.tilt_x_norm < -0.38f;
-    const bool right = m.tilt_x_norm > 0.38f;
-    const bool fwd = m.tilt_y_norm > 0.38f;
-    const bool back = m.tilt_y_norm < -0.38f;
+    const float trig = thr_.tiltTriggerNorm;
+    const float span = (1.0f - trig) > 1.0e-6f ? (1.0f - trig) : 1.0e-6f;
+    const bool left = m.tilt_x_norm < -trig;
+    const bool right = m.tilt_x_norm > trig;
+    const bool fwd = m.tilt_y_norm > trig;
+    const bool back = m.tilt_y_norm < -trig;
 
     if (left) {
       const bool edge = !tiltLeftHeld_;
@@ -438,7 +450,7 @@ private:
       tiltRightHeld_ = false;
       if (edge || retrigger) {
         lastTiltLeftMs_ = nowMs;
-        emit(GESTURE_TILT_LEFT, clampf((-m.tilt_x_norm - 0.38f) / 0.62f, 0.38f, 1.0f));
+        emit(GESTURE_TILT_LEFT, clampf((-m.tilt_x_norm - trig) / span, trig, 1.0f));
         return true;
       }
     } else {
@@ -452,7 +464,7 @@ private:
       tiltLeftHeld_ = false;
       if (edge || retrigger) {
         lastTiltRightMs_ = nowMs;
-        emit(GESTURE_TILT_RIGHT, clampf((m.tilt_x_norm - 0.38f) / 0.62f, 0.38f, 1.0f));
+        emit(GESTURE_TILT_RIGHT, clampf((m.tilt_x_norm - trig) / span, trig, 1.0f));
         return true;
       }
     } else {
@@ -465,7 +477,7 @@ private:
       tiltBackHeld_ = false;
       if (edge) {
         lastTiltFwdMs_ = nowMs;
-        emit(GESTURE_TILT_FORWARD, clampf((m.tilt_y_norm - 0.38f) / 0.62f, 0.38f, 1.0f));
+        emit(GESTURE_TILT_FORWARD, clampf((m.tilt_y_norm - trig) / span, trig, 1.0f));
         return true;
       }
     } else {
@@ -478,7 +490,7 @@ private:
       tiltFwdHeld_ = false;
       if (edge) {
         lastTiltBackMs_ = nowMs;
-        emit(GESTURE_TILT_BACK, clampf((-m.tilt_y_norm - 0.38f) / 0.62f, 0.38f, 1.0f));
+        emit(GESTURE_TILT_BACK, clampf((-m.tilt_y_norm - trig) / span, trig, 1.0f));
         return true;
       }
     } else {
@@ -496,14 +508,14 @@ private:
       return false;
     }
     const float amp = fabsf(m.tilt_x_norm) > fabsf(m.tilt_y_norm) ? fabsf(m.tilt_x_norm) : fabsf(m.tilt_y_norm);
-    if (amp < 0.15f || amp > 0.55f) {
+    if (amp < thr_.rockMinTilt || amp > 0.55f) {
       return false;
     }
     if (!cooled(nowMs, lastRockMs_, kRockCooldownMs)) {
       return false;
     }
     lastRockMs_ = nowMs;
-    emit(GESTURE_GENTLE_ROCK, clampf((amp - 0.15f) / 0.40f, 0.25f, 0.75f));
+    emit(GESTURE_GENTLE_ROCK, clampf((amp - thr_.rockMinTilt) / 0.40f, 0.25f, 0.75f));
     return true;
   }
 
@@ -572,6 +584,9 @@ private:
 
   bool sleepLatched_;
   uint32_t lastNowMs_;
+
+  SensitivityPreset preset_ = SENS_NORMAL;
+  MotionThresholds thr_ = thresholdsFor(SENS_NORMAL);
 };
 
 }  // namespace totoro
