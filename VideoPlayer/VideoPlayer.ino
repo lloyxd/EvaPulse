@@ -2,6 +2,8 @@
   EvaPulse SPI TFT Video Player (Multi-Clip MJPEG from internal flash)
   Supports:
     - 2.0" 240x320 ST7789V SPI TFT (Unvision M200T-RGB-7-V1.0, default)
+      Uses a dual-core pipeline on ESP32 (Core 0 decodes JPEG MCU tiles while
+      Core 1 streams them to SPI inside a single transaction per frame).
     - 1.44" 128x128 ST7735S SPI TFT (KMR1441_SPI V2)
 
   ARDUINO IDE SETTINGS REQUIRED (ESP32 DevKit V1):
@@ -51,6 +53,34 @@ private:
 };
 
 TunedST7789 tft(TFT_CS, TFT_DC, TFT_RST, TFT_SPI_HZ);
+
+// Dual-core JPEG decode (Core 0) -> SPI pixel stream (Core 1) tile ring.
+// Each MCU strip block from 320x240 4:2:0 JPEG is at most 128x16 = 2048 px.
+static constexpr uint8_t  TILE_SLOTS       = 4;
+static constexpr size_t   TILE_MAX_PIXELS  = 4096;  // 8 KB per slot (32 KB total)
+static constexpr uint8_t  TILE_END_SENTINEL = 0xFF;
+
+struct DecodeTile {
+  int16_t  x;
+  int16_t  y;
+  int16_t  w;
+  int16_t  wUsed;
+  int16_t  h;
+  uint16_t pixels[TILE_MAX_PIXELS];
+};
+
+static DecodeTile tileRing[TILE_SLOTS];
+static QueueHandle_t tileFreeQ  = nullptr;
+static QueueHandle_t tileReadyQ = nullptr;
+static SemaphoreHandle_t decodeStartSem = nullptr;
+
+static const uint8_t * volatile reqFramePtr = nullptr;
+static volatile int reqFrameLen = 0;
+static volatile int resOpened = 0;
+static volatile int resDecoded = 0;
+static volatile int resErr = 0;
+static volatile int resW = 0;
+static volatile int resH = 0;
 
 #elif defined(DISPLAY_ST7735_128X128)
 #include <Adafruit_ST7735.h>
@@ -152,7 +182,7 @@ static void runColorBarTest() {
   tft.fillRect(bw, 0, bw, h, ST77XX_GREEN);
   tft.fillRect(bw * 2, 0, bw, h, ST77XX_BLUE);
   tft.fillRect(bw * 3, 0, w - bw * 3, h, ST77XX_WHITE);
-  delay(800);
+  delay(600);
   tft.fillScreen(ST77XX_BLACK);
 }
 
@@ -161,8 +191,11 @@ static void initDisplay(uint32_t spiHz) {
   SPI.begin(TFT_SCLK, -1, TFT_MOSI, -1);
   tft.setClockHz(spiHz);
 #if defined(DISPLAY_ST7789_240X320)
+  // Run panel init at 8 MHz for reliable command latching, then switch to
+  // target high-speed pixel clock for smooth video streaming.
+  tft.setClockHz(min(spiHz, 8000000UL));
   tft.init(TFT_PANEL_W, TFT_PANEL_H, SPI_MODE0);
-  tft.setSPISpeed(spiHz);
+  tft.setClockHz(spiHz);
   tft.invertDisplay(currentInvert);
   applyRotation(currentRotation);
 #else
@@ -228,39 +261,82 @@ static bool pollBootButton(uint32_t now) {
   return false;
 }
 
+#if defined(DISPLAY_ST7789_240X320)
+static int jpegDecodeToRingCallback(JPEGDRAW *pDraw) {
+  size_t pxCount = (size_t)pDraw->iWidth * (size_t)pDraw->iHeight;
+  if (pxCount == 0 || pxCount > TILE_MAX_PIXELS) {
+    return 1;
+  }
+  uint8_t slot = 0;
+  xQueueReceive(tileFreeQ, &slot, portMAX_DELAY);
+  DecodeTile &tile = tileRing[slot];
+  tile.x = pDraw->x;
+  tile.y = pDraw->y;
+  tile.w = pDraw->iWidth;
+  tile.wUsed = pDraw->iWidthUsed;
+  tile.h = pDraw->iHeight;
+  memcpy(tile.pixels, pDraw->pPixels, pxCount * sizeof(uint16_t));
+  xQueueSend(tileReadyQ, &slot, portMAX_DELAY);
+  return 1;
+}
+
+static void jpegDecodeTask(void *) {
+  for (;;) {
+    xSemaphoreTake(decodeStartSem, portMAX_DELAY);
+    const uint8_t *ptr = reqFramePtr;
+    int len = reqFrameLen;
+    int opened = jpeg.openFLASH((uint8_t *)ptr, len, jpegDecodeToRingCallback);
+    int decoded = 0;
+    if (opened) {
+      jpeg.setPixelType(RGB565_BIG_ENDIAN);
+      decoded = jpeg.decode(0, 0, 0);
+      resErr = jpeg.getLastError();
+      resW = jpeg.getWidth();
+      resH = jpeg.getHeight();
+      jpeg.close();
+    } else {
+      resErr = jpeg.getLastError();
+      resW = 0;
+      resH = 0;
+    }
+    resOpened = opened;
+    resDecoded = decoded;
+    uint8_t done = TILE_END_SENTINEL;
+    xQueueSend(tileReadyQ, &done, portMAX_DELAY);
+  }
+}
+
+static void drawTileToDisplay(const DecodeTile &tile) {
+  int16_t srcX = 0;
+  int16_t srcY = 0;
+  int16_t dstX = drawOffX + tile.x;
+  int16_t dstY = drawOffY + tile.y;
+  int16_t w = tile.wUsed;
+  int16_t h = tile.h;
+
+  if (dstX < 0) { srcX = -dstX; w -= srcX; dstX = 0; }
+  if (dstY < 0) { srcY = -dstY; h -= srcY; dstY = 0; }
+  if (dstX + w > tft.width())  w = tft.width() - dstX;
+  if (dstY + h > tft.height()) h = tft.height() - dstY;
+  if (w <= 0 || h <= 0) return;
+
+  tft.setAddrWindow(dstX, dstY, w, h);
+  if (srcX == 0 && srcY == 0 && w == tile.w) {
+    tft.writePixels((uint16_t *)tile.pixels, (uint32_t)w * (uint32_t)h, true, true);
+  } else {
+    for (int16_t row = 0; row < h; row++) {
+      tft.writePixels((uint16_t *)&tile.pixels[(srcY + row) * tile.w + srcX],
+                      (uint32_t)w, true, true);
+    }
+  }
+}
+#else
 static int jpegDrawCallback(JPEGDRAW *pDraw) {
   if (logCallbacks) {
     Serial.printf("  cb: x=%d y=%d w=%d wUsed=%d h=%d px0=0x%04X\n",
                   pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iWidthUsed,
                   pDraw->iHeight, pDraw->pPixels[0]);
   }
-#if defined(DISPLAY_ST7789_240X320)
-  // Stream MCU blocks directly to ST7789V GRAM (zero full-frame RAM buffer).
-  int16_t srcX = 0;
-  int16_t srcY = 0;
-  int16_t dstX = drawOffX + pDraw->x;
-  int16_t dstY = drawOffY + pDraw->y;
-  int16_t w = pDraw->iWidthUsed;
-  int16_t h = pDraw->iHeight;
-
-  if (dstX < 0) { srcX = -dstX; w -= srcX; dstX = 0; }
-  if (dstY < 0) { srcY = -dstY; h -= srcY; dstY = 0; }
-  if (dstX + w > tft.width())  w = tft.width() - dstX;
-  if (dstY + h > tft.height()) h = tft.height() - dstY;
-  if (w <= 0 || h <= 0) return 1;
-
-  tft.startWrite();
-  tft.setAddrWindow(dstX, dstY, w, h);
-  if (srcX == 0 && srcY == 0 && w == pDraw->iWidth) {
-    tft.writePixels(pDraw->pPixels, (uint32_t)w * (uint32_t)h, true, true);
-  } else {
-    for (int16_t row = 0; row < h; row++) {
-      tft.writePixels(&pDraw->pPixels[(srcY + row) * pDraw->iWidth + srcX],
-                      (uint32_t)w, true, true);
-    }
-  }
-  tft.endWrite();
-#else
   const int copyW = pDraw->iWidthUsed;
   const int stride = pDraw->iWidth;
   for (int row = 0; row < pDraw->iHeight; row++) {
@@ -275,9 +351,9 @@ static int jpegDrawCallback(JPEGDRAW *pDraw) {
            &pDraw->pPixels[row * stride],
            (size_t)w * sizeof(uint16_t));
   }
-#endif
   return 1;
 }
+#endif
 
 static void handleSerialCommand(String cmd, uint32_t now) {
   cmd.trim();
@@ -341,7 +417,7 @@ void setup() {
 
   Serial.println();
 #if defined(DISPLAY_ST7789_240X320)
-  Serial.println("=== EvaPulse 2.0\" ST7789V (240x320) Video Player ===");
+  Serial.println("=== EvaPulse 2.0\" ST7789V (240x320) Dual-Core Video Player ===");
   currentRotation = (VIDEO_WIDTH > VIDEO_HEIGHT) ? 1 : 0;
 #else
   Serial.println("=== EvaPulse 1.44\" ST7735S (128x128) Video Player ===");
@@ -357,6 +433,16 @@ void setup() {
 
   pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BOOT_BTN_PIN), onBootBtnFall, FALLING);
+
+#if defined(DISPLAY_ST7789_240X320)
+  tileFreeQ = xQueueCreate(TILE_SLOTS, sizeof(uint8_t));
+  tileReadyQ = xQueueCreate(TILE_SLOTS + 1, sizeof(uint8_t));
+  decodeStartSem = xSemaphoreCreateBinary();
+  for (uint8_t i = 0; i < TILE_SLOTS; i++) {
+    xQueueSend(tileFreeQ, &i, 0);
+  }
+  xTaskCreatePinnedToCore(jpegDecodeTask, "jpegDec", 8192, nullptr, 2, nullptr, 0);
+#endif
 
   initDisplay(TFT_SPI_HZ);
   runColorBarTest();
@@ -377,7 +463,11 @@ void loop() {
   if ((int32_t)(now - nextFrameMs) < 0) {
     return;
   }
-  nextFrameMs = now + frameIntervalMs;
+  // Keep steady cadence without drift or runaway catch-up bursts.
+  nextFrameMs += frameIntervalMs;
+  if ((int32_t)(now - nextFrameMs) > (int32_t)(frameIntervalMs * 2)) {
+    nextFrameMs = now + frameIntervalMs;
+  }
 
   const VideoClip &clip = video_clips[currentClip];
   uint32_t frameIndex = clip.startFrame + clipFrame;
@@ -387,20 +477,41 @@ void loop() {
   int frameLen = (int)(endOff - startOff);
 
   uint32_t t0 = millis();
+#if defined(DISPLAY_ST7789_240X320)
+  reqFramePtr = video_mjpeg + startOff;
+  reqFrameLen = frameLen;
+  xSemaphoreGive(decodeStartSem);
+
+  // Hold one SPI transaction across the entire frame while Core 0 decodes
+  // upcoming MCU tiles in parallel.
+  tft.startWrite();
+  uint8_t slot = 0;
+  while (xQueueReceive(tileReadyQ, &slot, portMAX_DELAY) == pdTRUE) {
+    if (slot == TILE_END_SENTINEL) {
+      break;
+    }
+    drawTileToDisplay(tileRing[slot]);
+    xQueueSend(tileFreeQ, &slot, portMAX_DELAY);
+  }
+  tft.endWrite();
+
+  lastFrameDrawMs = millis() - t0;
+  if (logCallbacks) {
+    Serial.printf("Frame %lu: open=%d decode=%d err=%d %dx%d total=%lu ms (dual-core @ %.1f MHz)\n",
+                  (unsigned long)frameIndex, resOpened, resDecoded,
+                  resErr, resW, resH, (unsigned long)lastFrameDrawMs,
+                  tft.clockHz() / 1e6f);
+    logCallbacks = false;
+  }
+#else
   int opened = jpeg.openFLASH((uint8_t *)(video_mjpeg + startOff), frameLen, jpegDrawCallback);
   if (opened) {
-#if defined(DISPLAY_ST7789_240X320)
-    jpeg.setPixelType(RGB565_BIG_ENDIAN);
-#else
     jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
-#endif
     int decoded = jpeg.decode(0, 0, 0);
     jpeg.close();
-#if !defined(DISPLAY_ST7789_240X320)
     if (decoded) {
       tft.drawRGBBitmap(0, 0, frameBuf, VIDEO_WIDTH, VIDEO_HEIGHT);
     }
-#endif
     lastFrameDrawMs = millis() - t0;
     if (logCallbacks) {
       Serial.printf("Frame %lu: open=%d decode=%d err=%d %dx%d total=%lu ms\n",
@@ -410,6 +521,7 @@ void loop() {
       logCallbacks = false;
     }
   }
+#endif
 
   clipFrame++;
   if (clipFrame >= clip.frameCount) {
