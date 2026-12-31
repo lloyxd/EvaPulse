@@ -81,6 +81,7 @@ public:
       rockSign_[i] = 0;
     }
     lastRockSign_ = 0;
+    lastRockCrossMs_ = 0;
 
     sleepLatched_ = false;
     lastNowMs_ = 0;
@@ -214,20 +215,50 @@ private:
     return n;
   }
 
-  void trackRock(const MotionState &m, uint32_t nowMs) {
-    const float tilt = (fabsf(m.tilt_x_norm) >= fabsf(m.tilt_y_norm)) ? m.tilt_x_norm : m.tilt_y_norm;
-    const float amp = fabsf(tilt);
-    const int s = (amp >= 0.15f && amp <= 0.55f) ? signf(tilt, 0.15f) : 0;
-    if (s != 0 && lastRockSign_ != 0 && s != lastRockSign_ && m.jerk_g_per_s < 14.0f && m.lin_mag < 0.50f) {
-      rockTime_[rockWrite_] = nowMs;
-      rockSign_[rockWrite_] = static_cast<int8_t>(s);
-      rockWrite_ = static_cast<uint8_t>((rockWrite_ + 1) % kRockCap);
-      if (rockCount_ < kRockCap) ++rockCount_;
+  void resetRockTracking() {
+    rockCount_ = 0;
+    rockWrite_ = 0;
+    for (uint8_t i = 0; i < kRockCap; ++i) {
+      rockTime_[i] = 0;
+      rockSign_[i] = 0;
     }
+    lastRockSign_ = 0;
+    lastRockCrossMs_ = 0;
+  }
+
+  void trackRock(const MotionState &m, uint32_t nowMs) {
+    const bool violent = (m.lin_mag > 0.65f || m.jerk_g_per_s > 15.0f);
+    const bool timedOut = (lastRockCrossMs_ != 0) && (elapsed(nowMs, lastRockCrossMs_) > 1800);
+    if (violent || timedOut) {
+      resetRockTracking();
+      if (violent) {
+        return;
+      }
+    }
+
+    const float tilt = (fabsf(m.tilt_x_norm) >= fabsf(m.tilt_y_norm)) ? m.tilt_x_norm : m.tilt_y_norm;
+    int s = 0;
+    if (tilt >= 0.12f) {
+      s = 1;
+    } else if (tilt <= -0.12f) {
+      s = -1;
+    }
+
+    // Keep lastRockSign_ across zero crossings so a smooth sway can reverse.
     if (s != 0) {
+      if (lastRockSign_ != 0 && s != lastRockSign_) {
+        const bool withinWindow = (lastRockCrossMs_ == 0) || (elapsed(nowMs, lastRockCrossMs_) <= 1400);
+        if (withinWindow) {
+          rockTime_[rockWrite_] = nowMs;
+          rockSign_[rockWrite_] = static_cast<int8_t>(s);
+          rockWrite_ = static_cast<uint8_t>((rockWrite_ + 1) % kRockCap);
+          if (rockCount_ < kRockCap) ++rockCount_;
+        }
+        lastRockCrossMs_ = nowMs;
+      } else if (lastRockSign_ == 0) {
+        lastRockCrossMs_ = nowMs;
+      }
       lastRockSign_ = static_cast<int8_t>(s);
-    } else if (amp < 0.10f) {
-      lastRockSign_ = 0;
     }
   }
 
@@ -537,6 +568,7 @@ private:
   uint8_t rockCount_;
   uint8_t rockWrite_;
   int8_t lastRockSign_;
+  uint32_t lastRockCrossMs_ = 0;
 
   bool sleepLatched_;
   uint32_t lastNowMs_;
