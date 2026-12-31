@@ -64,6 +64,11 @@ public:
     snapshot_.imu_online = driver_.isOnline();
     lastTickMs_ = nowMs();
     unlock();
+
+    // Prime lastRaw_ / snapshot_ so the boot IMU print has live accel and temp.
+    if (driver_.isOnline()) {
+      stepOnce();
+    }
     return online;
   }
 
