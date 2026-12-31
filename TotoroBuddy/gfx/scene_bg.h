@@ -349,7 +349,7 @@ private:
       if (hillNearY_[x] < minHillY_) minHillY_ = hillNearY_[x];
     }
 
-    const int32_t swayPhase = (int32_t)(timeSec_ * 48.0f);
+    const int32_t swayPhase = (int32_t)(timeSec_ * 12.0f) * 4;
     minGrassY_ = GROUND_Y;
     for (int16_t x = 0; x < SCREEN_W; ++x) {
       const uint32_t h = hash2(x, 17);
