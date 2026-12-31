@@ -1,5 +1,5 @@
 /*
-  EvaPulse TotoroBuddy — MotionEngine: 200 Hz IMU sampling, filtering, gestures.
+  EvaPulse TotoroBuddy — MotionEngine: 100 Hz IMU sampling, filtering, gestures.
   FreeRTOS task helpers are compiled only when ARDUINO is defined.
 */
 #pragma once
@@ -21,11 +21,11 @@ namespace totoro {
 
 class MotionEngine {
 public:
-  static constexpr uint32_t kSampleHz = 200;
-  static constexpr uint32_t kSamplePeriodMs = 5;
-  static constexpr float kSampleDtSec = 0.005f;
+  static constexpr uint32_t kSampleHz = 100;
+  static constexpr uint32_t kSamplePeriodMs = 10;
+  static constexpr float kSampleDtSec = 0.01f;
   static constexpr uint32_t kTaskStackBytes = 6144;
-  static constexpr uint8_t kTaskPriority = 3;
+  static constexpr uint8_t kTaskPriority = 1;
   static constexpr int kTaskCore = 0;
 
   MotionEngine()
@@ -214,10 +214,18 @@ private:
 
   void taskLoop() {
     TickType_t lastWake = xTaskGetTickCount();
-    const TickType_t period = pdMS_TO_TICKS(kSamplePeriodMs);
+    TickType_t period = pdMS_TO_TICKS(kSamplePeriodMs);
+    if (period < 1) {
+      period = 1;
+    }
     for (;;) {
       stepOnce();
-      vTaskDelayUntil(&lastWake, period == 0 ? 1 : period);
+      const TickType_t before = xTaskGetTickCount();
+      vTaskDelayUntil(&lastWake, period);
+      // Guarantee at least one tick yield so IDLE0 always runs.
+      if (xTaskGetTickCount() == before) {
+        vTaskDelay(pdMS_TO_TICKS(10) < 1 ? 1 : pdMS_TO_TICKS(10));
+      }
     }
   }
 
