@@ -303,3 +303,11 @@ TotoroBuddy/
   motion/  audio/  gfx/  sim/
   sprites_meta.h + src/sprites.rle + src/sprites_blob.S
 ```
+
+---
+
+## Verified milestone snapshot (`COM5`)
+
+- **Live hardware verification:** `14/14 PASS` (2.0" `ST7789V` `320×240` @ `27.0 MHz` SPI, `MPU-6500` `0x68` `WHO_AM_I=0x70` `temp=34.0°C` `err=0`, `MAX98357A` I2S speaker sweep).
+- **Smoothness & footprint:** **`28.4 FPS`** live post-stress, `521` LinkClick Studio Ghibli cel frames (`604.6 KB` RLE, `29.6×` RGBA compression), **`1,068 KB` (`33%`)** of `Huge APP` flash, **`276 KB`** free SRAM.
+- **Host verification:** `python TotoroBuddy\tests\run_all_tests.py` — **17 C++ suites + 3 Python test suites + 8 tools (`6,100+` checks, `0` failures)**.
