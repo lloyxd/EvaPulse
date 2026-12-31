@@ -20,6 +20,7 @@
 #include "dirty_strip_tracker.h"
 #include "emotion_bubbles.h"
 #include "ground_props.h"
+#include "soot_sprites.h"
 #include "transition_fx.h"
 
 #ifdef ARDUINO
@@ -89,6 +90,7 @@ public:
         shakeVelX_(0.0f),
         shakeVelY_(0.0f),
         groundProps_(nullptr),
+        soot_(nullptr),
         emotionBubbles_(nullptr),
         transitionFx_(nullptr),
         midFrameHook_(nullptr),
@@ -108,6 +110,8 @@ public:
     emotionBubbles_ = emotes;
     transitionFx_ = fx;
   }
+
+  void attachSootSprites(const SootSprites *soot = nullptr) { soot_ = soot; }
 
   void setDirtySkipping(bool enable) { dirtyTracker_.setEnabled(enable); }
 
@@ -201,6 +205,10 @@ public:
 
     if (groundProps_) {
       groundProps_->renderToStrip(dst, stripY, stripH, stripW);
+    }
+
+    if (soot_) {
+      soot_->renderToStrip(dst, stripY, stripH, stripW);
     }
 
     if (actors && catalog && catalog->rleBlob) {
@@ -353,6 +361,7 @@ private:
   float shakeVelX_;
   float shakeVelY_;
   const GroundProps *groundProps_;
+  const SootSprites *soot_;
   const EmotionBubbles *emotionBubbles_;
   const TransitionFx *transitionFx_;
   DirtyStripTracker dirtyTracker_;
