@@ -102,6 +102,7 @@ static uint8_t bootVolIdx = 1;
 
 static void buildSpriteCatalog() {
   catalog.rleBlob = sprites_rle_blob;
+  catalog.rleBlobSize = SPRITES_TOTAL_BYTES;
   catalog.frames = sprites_frames;
   catalog.frameCount = SPRITES_TOTAL_FRAMES;
   catalog.anims = &sprites_anims[0][0];
