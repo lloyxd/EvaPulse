@@ -30,6 +30,10 @@ CPP_SUITES = (
     "test_physics_director.cpp",
     "test_gfx_cli.cpp",
     "test_e2e_simulation.cpp",
+    "test_motion_profiles.cpp",
+    "test_audio_fx.cpp",
+    "test_world_fx.cpp",
+    "test_choreography.cpp",
 )
 
 
@@ -130,6 +134,23 @@ def run_py_compile() -> SuiteResult:
     return SuiteResult(name, ok, 1 if ok else 0, "" if ok else output or "py_compile failed")
 
 
+def run_python_tool(name: str, relative: str, timeout: float) -> SuiteResult:
+    target = REPO_ROOT / relative
+    if not target.is_file():
+        return SuiteResult(name, False, 0, f"missing {target}")
+    proc = run_cmd(
+        [sys.executable, str(target.relative_to(REPO_ROOT))],
+        cwd=REPO_ROOT,
+        timeout=timeout,
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    checks = parse_checks(output)
+    if checks == 0 and proc.returncode == 0:
+        checks = 1
+    ok = proc.returncode == 0
+    return SuiteResult(name, ok, checks, "" if ok else output)
+
+
 def compile_and_run_cpp(tmpdir: Path) -> List[SuiteResult]:
     results: List[SuiteResult] = []
     exe_suffix = ".exe" if os.name == "nt" else ""
@@ -187,6 +208,8 @@ def main() -> int:
     results: List[SuiteResult] = []
     results.append(run_python_unittest())
     results.append(run_py_compile())
+    results.append(run_python_tool("benchmark_sprites.py", "TotoroBuddy/tools/benchmark_sprites.py", 60))
+    results.append(run_python_tool("analyze_memory.py", "TotoroBuddy/tools/analyze_memory.py", 60))
 
     with tempfile.TemporaryDirectory(prefix="totoro_host_tests_") as tmp:
         results.extend(compile_and_run_cpp(Path(tmp)))
