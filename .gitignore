@@ -16,6 +16,7 @@ VideoPlayer/src/video_blob.S
 
 # Build & tool artifacts
 build/
+RoboEyesBuddy/preview_out/
 *.bin
 *.elf
 *.map
