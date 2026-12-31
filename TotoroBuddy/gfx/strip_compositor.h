@@ -18,6 +18,13 @@
 #include "particles.h"
 #include "hud_overlay.h"
 
+#ifdef ARDUINO
+#include <Arduino.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#endif
+
 namespace totoro {
 
 // Resolved sprite pack produced by the asset exporter (Drone 1).
@@ -192,19 +199,74 @@ public:
   }
 
 #ifdef ARDUINO
+  // Launch a Core 0 compositor worker. presentFrame() stays synchronous until
+  // this succeeds, so existing firmware keeps working with zero call-site edits.
+  void beginAsyncPipeline() {
+    if (asyncPipeline_) return;
+
+    stripJobSem_ = xSemaphoreCreateBinary();
+    stripReadySem_ = xSemaphoreCreateBinary();
+    if (!stripJobSem_ || !stripReadySem_) {
+      if (stripJobSem_) {
+        vSemaphoreDelete(stripJobSem_);
+        stripJobSem_ = nullptr;
+      }
+      if (stripReadySem_) {
+        vSemaphoreDelete(stripReadySem_);
+        stripReadySem_ = nullptr;
+      }
+      return;
+    }
+
+    const BaseType_t ok = xTaskCreatePinnedToCore(
+        pipelineWorkerThunk, "stripComp0", 4096, this, 1, &pipelineTask_, 0);
+    if (ok != pdPASS) {
+      vSemaphoreDelete(stripJobSem_);
+      vSemaphoreDelete(stripReadySem_);
+      stripJobSem_ = nullptr;
+      stripReadySem_ = nullptr;
+      pipelineTask_ = nullptr;
+      return;
+    }
+    asyncPipeline_ = true;
+  }
+
   void presentFrame(DisplayDriver &display, const SceneBackground &sceneBg,
                     const ParticleSystem &particles, const HudOverlay &hud,
                     const ActorRenderState *actors, int actorCount,
                     const SpriteCatalog *catalog) {
+    if (!asyncPipeline_) {
+      display.startFrame();
+      for (int s = 0; s < STRIP_COUNT; ++s) {
+        const int16_t y = (int16_t)(s * STRIP_H);
+        int16_t h = STRIP_H;
+        if (y + h > SCREEN_H) h = (int16_t)(SCREEN_H - y);
+        uint16_t *buf = stripBuf_[s & 1];
+        renderSingleStrip(buf, y, h, sceneBg, particles, hud, actors, actorCount,
+                          catalog);
+        display.pushStrip(y, h, buf);
+      }
+      display.endFrame();
+      return;
+    }
+
+    pipelineSceneBg_ = &sceneBg;
+    pipelineParticles_ = &particles;
+    pipelineHud_ = &hud;
+    pipelineActors_ = actors;
+    pipelineActorCount_ = actorCount;
+    pipelineCatalog_ = catalog;
+
     display.startFrame();
+    requestPipelineStrip(0);
     for (int s = 0; s < STRIP_COUNT; ++s) {
+      xSemaphoreTake(stripReadySem_, portMAX_DELAY);
       const int16_t y = (int16_t)(s * STRIP_H);
       int16_t h = STRIP_H;
       if (y + h > SCREEN_H) h = (int16_t)(SCREEN_H - y);
-      uint16_t *buf = stripBuf_[s & 1];
-      renderSingleStrip(buf, y, h, sceneBg, particles, hud, actors, actorCount,
-                        catalog);
-      display.pushStrip(y, h, buf);
+      // Core 0 composites the next ping-pong slot while Core 1 streams this one.
+      if (s + 1 < STRIP_COUNT) requestPipelineStrip(s + 1);
+      display.pushStrip(y, h, stripBuf_[s & 1]);
     }
     display.endFrame();
   }
@@ -216,6 +278,48 @@ private:
   float shakeOffY_;
   float shakeVelX_;
   float shakeVelY_;
+
+#ifdef ARDUINO
+  bool asyncPipeline_ = false;
+  TaskHandle_t pipelineTask_ = nullptr;
+  SemaphoreHandle_t stripJobSem_ = nullptr;
+  SemaphoreHandle_t stripReadySem_ = nullptr;
+  const SceneBackground *pipelineSceneBg_ = nullptr;
+  const ParticleSystem *pipelineParticles_ = nullptr;
+  const HudOverlay *pipelineHud_ = nullptr;
+  const ActorRenderState *pipelineActors_ = nullptr;
+  int pipelineActorCount_ = 0;
+  const SpriteCatalog *pipelineCatalog_ = nullptr;
+  int16_t pipelineStripY_ = 0;
+  int16_t pipelineStripH_ = 0;
+  uint16_t *pipelineDst_ = nullptr;
+
+  void requestPipelineStrip(int s) {
+    const int16_t y = (int16_t)(s * STRIP_H);
+    int16_t h = STRIP_H;
+    if (y + h > SCREEN_H) h = (int16_t)(SCREEN_H - y);
+    pipelineStripY_ = y;
+    pipelineStripH_ = h;
+    pipelineDst_ = stripBuf_[s & 1];
+    xSemaphoreGive(stripJobSem_);
+  }
+
+  void pipelineWorkerLoop() {
+    for (;;) {
+      xSemaphoreTake(stripJobSem_, portMAX_DELAY);
+      if (pipelineDst_ && pipelineSceneBg_ && pipelineParticles_ && pipelineHud_) {
+        renderSingleStrip(pipelineDst_, pipelineStripY_, pipelineStripH_,
+                          *pipelineSceneBg_, *pipelineParticles_, *pipelineHud_,
+                          pipelineActors_, pipelineActorCount_, pipelineCatalog_);
+      }
+      xSemaphoreGive(stripReadySem_);
+    }
+  }
+
+  static void pipelineWorkerThunk(void *arg) {
+    static_cast<StripCompositor *>(arg)->pipelineWorkerLoop();
+  }
+#endif
 
   // Smaller z_order is farther back; ties break on smaller y.
   static bool actorDrawnBefore(const ActorRenderState &a,
