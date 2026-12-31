@@ -8,6 +8,37 @@ Interactive desk buddy for the **ESP32 DevKit V1** with three live peripherals:
 
 Firmware lives in this folder. Pin maps are modular in [`board_pins.h`](board_pins.h) so the same sketch can move to ESP32-S3 or ESP32-C3.
 
+### Documentation
+
+| Doc | Contents |
+| --- | --- |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Dual-core task map, dataflow, sprite pipeline |
+| [`docs/MOTION_SOUND_GUIDE.md`](docs/MOTION_SOUND_GUIDE.md) | Gesture → scene → SFX mapping |
+| [`docs/ANIMATION_CATALOG.md`](docs/ANIMATION_CATALOG.md) | 25 `AnimSlot` strips for Big / Chu / Chibi |
+| [`docs/AUDIO_DESIGN.md`](docs/AUDIO_DESIGN.md) | Synth, EQ, mixer, MAX98357A path |
+| [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) | Serial command manual |
+| [`docs/BOARD_PORTING.md`](docs/BOARD_PORTING.md) | ESP32 DevKit / S3 / C3 pin maps |
+| [`docs/HARDWARE_BRINGUP.md`](docs/HARDWARE_BRINGUP.md) | COM5 wiring, SPI→I2C crosstalk fix, Wave 7 audit closure |
+| [`docs/AUDIT_CONCURRENCY_SAFETY.md`](docs/AUDIT_CONCURRENCY_SAFETY.md) | Dual-core, watchdog, memory, and safety review |
+
+### Host tools
+
+| Tool | Role |
+| --- | --- |
+| [`tools/flash_and_verify.ps1`](tools/flash_and_verify.ps1) | Export, host tests, Huge APP flash, `verify_hardware.py` |
+| [`tools/verify_hardware.py`](tools/verify_hardware.py) | Live Serial bring-up checks |
+| [`tools/sound_test_cli.py`](tools/sound_test_cli.py) | Speaker / volume / EQ bench CLI |
+| [`tools/motion_calibrator.py`](tools/motion_calibrator.py) | Guided IMU calibration and orientation |
+| [`tools/fps_profiler.py`](tools/fps_profiler.py) | Display smoothness vs dirty-strip / SPI clock |
+| [`tools/live_motion_dashboard.py`](tools/live_motion_dashboard.py) | Terminal IMU / scene dashboard |
+| [`tools/export_scene_gallery.py`](tools/export_scene_gallery.py) | Host-rendered 4×2 scene gallery PNG |
+| [`tests/run_all_tests.py`](tests/run_all_tests.py) | Unified C++ + Python host test runner |
+
+```powershell
+python "C:\Users\const\Documents\Arduino\Project EvaBox\TotoroBuddy\tests\run_all_tests.py"
+.\TotoroBuddy\tools\flash_and_verify.ps1 -Port COM5
+```
+
 ---
 
 ## 1. Wiring (ESP32 DevKit V1 — verified 3-peripheral map)
@@ -209,9 +240,10 @@ INFO fps=36.2 freeHeap=168420 screen=320x240 frames=521 spi=27.0MHz
 IMU online=1 addr=0x68 ax=0.01 ay=-0.02 az=0.99 mag=0.99 gx=0.3 gy=-0.1 gz=0.2 temp=29.1
 ```
 
-Host syntax checks:
+Host tests (all 16 C++ suites, Python unittests, tool `py_compile`, sprite benchmark, memory analyzer):
 
 ```powershell
+python "C:\Users\const\Documents\Arduino\Project EvaBox\TotoroBuddy\tests\run_all_tests.py"
 g++ -std=c++17 -Wall -Wextra -fsyntax-only -I TotoroBuddy TotoroBuddy/cli/serial_console.h
 python -m py_compile TotoroBuddy/tools/verify_hardware.py
 ```
@@ -258,8 +290,16 @@ TotoroBuddy/
   board_pins.h          modular TFT / I2S / I2C / BOOT pins
   app_types.h           gestures, scenes, SFX, packed sprite descriptors
   cli/serial_console.h  host-testable CLI parser + Arduino poller
+  docs/                 architecture, bring-up, CLI, audio, audit
   tools/verify_hardware.py
+  tools/flash_and_verify.ps1
+  tools/sound_test_cli.py
+  tools/motion_calibrator.py
+  tools/fps_profiler.py
+  tools/live_motion_dashboard.py
+  tools/export_scene_gallery.py
   tools/export_linkclick_sprites.py
+  tests/run_all_tests.py
   motion/  audio/  gfx/  sim/
   sprites_meta.h + src/sprites.rle + src/sprites_blob.S
 ```
