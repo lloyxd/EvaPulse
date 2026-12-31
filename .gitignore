@@ -13,6 +13,10 @@ Audio-amplifier/music.h
 FormattedVideos/*.h
 VideoPlayer/video_data.h
 VideoPlayer/src/video_blob.S
+TotoroBuddy/src/*.rle
+TotoroBuddy/src/sprites_blob.S
+TotoroBuddy/sprites_meta.h
+TotoroBuddy/preview_out/
 
 # Build & tool artifacts
 build/
