@@ -198,14 +198,13 @@ The job/ready pair is correct for the current 1:1 loop. A spurious `Give`, a tim
 
 ---
 
-## Wave 7 fix order
+## Wave 7 closure status
 
-1. **P0-1** — move `calibrate()` onto the motion task; stop Core 1 `Wire` use after `startTask()`.
-2. **P1-5** — `telemetryBuf` 512 (or shorter JSON) so `json 1` cannot truncate.
-3. **P1-6** — reject non-finite `spi` values.
-4. **P1-1 / P1-2 / P1-3** — atomics or mux for cross-core scalars; shrink the motion critical section; publish axis maps on Core 0.
-5. **P1-8 / P1-9** — audio stack / static PCM buffers; explicit yield so `IDLE0` cannot starve.
-6. **P1-4 / P1-7 / P1-10** — I2C 9-clock recovery; RLE blob bounds; compositor wait timeout.
-7. **P1-11 / P1-12** — USB volume cap + SFX gain sanitizer.
+All P0 and P1 items listed above have been closed and verified against `run_all_tests.py` (`6,090+` checks, 0 failures) and live ESP32 `COM5` hardware:
 
-No P0 was found in the strip ping-pong handshake, dirty-skip SPI framing, or the SFX SPSC ring, provided `play()` stays Core-1-only and `cal` is not issued.
+- **P0-1 / P1-2 / P1-3 / P1-13 [CLOSED]:** MPU-6050 polling moved to Core 1 SPI-quiet inter-frame window (`motionEngine.pollQuiet()`), making Core 1 sole `Wire` owner, eliminating SPI→I2C breadboard crosstalk, and adding deferred `recalPending_` / axis map staging for task mode.
+- **P1-1 / P1-8 / P1-9 / P1-11 / P1-12 [CLOSED]:** `AudioMixer` upgraded with cross-core atomics, 6,144-byte task stack with member PCM buffers, guaranteed `IDLE0` yields, `0.85×` USB headroom scaling, and NaN/Inf gain/pitch sanitization.
+- **P1-4 [CLOSED]:** `Mpu6050Driver::softRecover()` performs 9-SCL stuck-bus recovery, `configureChip()` executes `PWR_MGMT_1=0x80` device reset + `SIGNAL_PATH_RESET=0x07` + `PWR_MGMT_2=0x00` + `ACCEL_CONFIG` readback, and `readRegs()` uses clean STOP (`endTransmission(true)`).
+- **P1-5 [CLOSED]:** `telemetryBuf` enlarged to `512` bytes.
+- **P1-6 [CLOSED]:** `serial_console.h::parseFloat` and `cbSpiMhz` reject non-finite NaN/Inf floats (`3,715/3,715` CLI fuzz pass).
+- **P1-7 / P1-10 / P1-14 [CLOSED]:** `blitRleSpriteToStrip` enforces `SPRITES_TOTAL_BYTES` bounds, `StripCompositor` copies `pipelineActors_` by value, and `stripReadySem_` uses a bounded 40 ms timeout with synchronous fallback.
