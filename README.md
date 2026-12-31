@@ -11,6 +11,8 @@ Each subsystem is developed on its own branch before merging into `main`:
 | `main` | Stable project baseline, documentation, and merged milestones |
 | `docs/design-plan` | Product roadmap, feature specs, UI/UX concepts, and system design docs |
 | `feat/video-display` | 1.44" `128×128` SPI TFT (`ST7735S`) video player, MJPEG converter, and display diagnostics |
+| `feat/display-st7789-2inch` | 2.0" `240×320` SPI TFT (`ST7789V`) TotoroBuddy trio with `MPU-6050` motion and `MAX98357A` synth audio |
+| `feat/robo-eyes-motion` | FluxGarage RoboEyes-inspired animated robot eyes (`RoboEyesBuddy`) reacting live to `MPU-6050` pickup/shake/tilt + `MAX98357A` robot voice |
 | `feat/audio-playback` | `MAX98357A` I2S audio amplifier and MP3 playback |
 | `feat/av-integration` | *(Planned)* Combined audio + video firmware with modular board config |
 | `feat/controls-input` | *(Planned)* Physical buttons and small touchpad gestures |
