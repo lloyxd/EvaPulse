@@ -7,6 +7,7 @@
 #include "../app_types.h"
 
 #include <math.h>
+#include <cmath>
 #include <stdint.h>
 
 namespace totoro {
@@ -44,8 +45,19 @@ public:
   }
 
   void update(const ImuRawSample &raw, float dtSec) {
+    if (!std::isfinite(dtSec) || dtSec <= 0.0f) {
+      dtSec = 0.0005f;
+    }
     if (dtSec < 0.0005f) dtSec = 0.0005f;
     if (dtSec > 0.050f) dtSec = 0.050f;
+
+    const bool sampleFinite = std::isfinite(raw.ax_g) && std::isfinite(raw.ay_g) &&
+                              std::isfinite(raw.az_g) && std::isfinite(raw.gx_dps) &&
+                              std::isfinite(raw.gy_dps) && std::isfinite(raw.gz_dps);
+    if (raw.valid && !sampleFinite) {
+      decayInvalidSample(dtSec);
+      return;
+    }
 
     const float ax = raw.valid ? raw.ax_g : 0.0f;
     const float ay = raw.valid ? raw.ay_g : 0.0f;
@@ -181,6 +193,7 @@ public:
     state_.imu_online = raw.valid;
     state_.still_ms = stillMs_;
     state_.sample_count = sampleCount_;
+    sanitizePublishedState();
   }
 
   const MotionState &state() const { return state_; }
@@ -188,6 +201,53 @@ public:
   void copyState(MotionState &out) const { out = state_; }
 
 private:
+  static bool finiteField(float v) { return std::isfinite(v); }
+
+  void decayInvalidSample(float dtSec) {
+    const float decay = expf(-dtSec / kShakeDecaySec);
+    shakeEnergy_ *= decay;
+    if (shakeEnergy_ < 0.0005f) shakeEnergy_ = 0.0f;
+    if (shakeEnergy_ > 1.0f) shakeEnergy_ = 1.0f;
+
+    state_.lin_ax *= decay;
+    state_.lin_ay *= decay;
+    state_.lin_az *= decay;
+    state_.lin_mag *= decay;
+    if (state_.lin_mag < 0.0005f) {
+      state_.lin_ax = 0.0f;
+      state_.lin_ay = 0.0f;
+      state_.lin_az = 0.0f;
+      state_.lin_mag = 0.0f;
+    }
+    state_.jerk_g_per_s *= decay;
+    if (state_.jerk_g_per_s < 0.0005f) state_.jerk_g_per_s = 0.0f;
+    state_.shake_energy = shakeEnergy_;
+    state_.imu_online = false;
+    ++sampleCount_;
+    state_.sample_count = sampleCount_;
+    sanitizePublishedState();
+  }
+
+  void sanitizePublishedState() {
+    if (!finiteField(state_.grav_x) || !finiteField(state_.grav_y) ||
+        !finiteField(state_.grav_z) || !finiteField(state_.lin_ax) ||
+        !finiteField(state_.lin_ay) || !finiteField(state_.lin_az) ||
+        !finiteField(state_.lin_mag) || !finiteField(state_.total_accel_g) ||
+        !finiteField(state_.jerk_g_per_s) || !finiteField(state_.gx_dps) ||
+        !finiteField(state_.gy_dps) || !finiteField(state_.gz_dps) ||
+        !finiteField(state_.pitch_deg) || !finiteField(state_.roll_deg) ||
+        !finiteField(state_.shake_energy) || !finiteField(state_.tilt_x_norm) ||
+        !finiteField(state_.tilt_y_norm)) {
+      const uint32_t keptCount = sampleCount_;
+      const uint32_t keptStill = stillMs_;
+      reset();
+      sampleCount_ = keptCount;
+      stillMs_ = keptStill;
+      state_.sample_count = sampleCount_;
+      state_.still_ms = stillMs_;
+    }
+  }
+
   static void normalize3(float &x, float &y, float &z) {
     const float mag = sqrtf(x * x + y * y + z * z);
     if (mag > 1.0e-6f) {
