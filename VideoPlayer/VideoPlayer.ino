@@ -1,67 +1,75 @@
 /*
-  1.44" 128x128 SPI TFT Video Player (Multi-Clip MJPEG from internal flash)
-  Target: ESP32 DevKit V1 + KMR1441_SPI V2 (ST7735S, RDDID 0x7C89F0)
+  EvaPulse SPI TFT Video Player (Multi-Clip MJPEG from internal flash)
+  Supports:
+    - 2.0" 240x320 ST7789V SPI TFT (Unvision M200T-RGB-7-V1.0, default)
+    - 1.44" 128x128 ST7735S SPI TFT (KMR1441_SPI V2)
 
-  ARDUINO IDE SETTINGS REQUIRED:
+  ARDUINO IDE SETTINGS REQUIRED (ESP32 DevKit V1):
     Tools -> Board            -> ESP32 Dev Module
     Tools -> Partition Scheme -> Huge APP (3MB No OTA/1MB SPIFFS)
 
-  Wiring:
-    VCC   -> VIN (5V)
-    GND   -> GND
-    CS    -> GPIO 5
-    RESET -> GPIO 4
-    A0/DC -> GPIO 2
-    SDA   -> GPIO 23 (MOSI)
-    SCK   -> GPIO 18 (SCLK)
-    LED   -> 3V3
-    BOOT  -> Onboard BOOT button (GPIO 0 on ESP32/ESP32-S3, GPIO 9 on ESP32-C3)
-             Press to switch to the next bundled animation.
+  Wiring (ESP32 DevKit V1 -> M200T-RGB-7-V1.0):
+    CS   -> GPIO 5
+    DC   -> GPIO 2
+    RST  -> GPIO 4
+    SDA  -> GPIO 23 (MOSI)
+    SCL  -> GPIO 18 (SCLK)
+    VCC  -> 3V3 (or VIN 5V if dim/blank due to onboard LDO Q1)
+    GND  -> GND
+    BOOT -> Onboard BOOT button (GPIO 0) to cycle animations
 
-  To bundle new animations later:
-    python FormattedVideos/convert_video.py clip1.mp4 clip2.mp4 clip3.mp4 --install
+  Serial Commands (115200 baud):
+    next | prev | clip <1..N> | rot <0..3> | inv <0|1> | spi <MHz> | test | info
 */
 
 #include <SPI.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_ST7735.h>
 #include <JPEGDEC.h>
+#include "display_config.h"
 #include "video_data.h"
 
-#define TFT_SCLK 18
-#define TFT_MOSI 23
-#define TFT_CS    5
-#define TFT_DC    2
-#define TFT_RST   4
+#if defined(DISPLAY_ST7789_240X320)
+#include <Adafruit_ST7789.h>
 
-#ifdef CONFIG_IDF_TARGET_ESP32C3
-#define BOOT_BTN_PIN 9
-#else
-#define BOOT_BTN_PIN 0
-#endif
+class TunedST7789 : public Adafruit_ST7789 {
+public:
+  TunedST7789(int16_t cs, int16_t dc, int16_t rst, uint32_t hz)
+      : Adafruit_ST7789(cs, dc, rst), hz_(hz) {}
 
-// Match ledDisplay.ino's proven 8 MHz clock for clean signal integrity over jumper wires.
-#define TFT_SPI_HZ 8000000UL
+  void setClockHz(uint32_t hz) {
+    hz_ = hz;
+    setSPISpeed(hz_);
+  }
+
+  uint32_t clockHz() const { return hz_; }
+
+protected:
+  void begin(uint32_t) override { Adafruit_ST7789::begin(hz_); }
+
+private:
+  uint32_t hz_;
+};
+
+TunedST7789 tft(TFT_CS, TFT_DC, TFT_RST, TFT_SPI_HZ);
+
+#elif defined(DISPLAY_ST7735_128X128)
+#include <Adafruit_ST7735.h>
 
 class SlowST7735 : public Adafruit_ST7735 {
 public:
   SlowST7735(int16_t cs, int16_t dc, int16_t rst, uint32_t hz)
       : Adafruit_ST7735(cs, dc, rst), hz_(hz) {}
 
-  // KMR1441_SPI V2 (ST7735S 0x7C89F0, GM=128x160):
-  // Hardware column range is 0..127 (NOT 2..129!). Using _xstart=2 clamps XEND
-  // at 127 (126px wide), which shifts every scanline +2px/row diagonally.
   void setRotationKMR(uint8_t r) {
     setRotation(r);
     switch (r & 3) {
-      case 0: _xstart = 0;  _ystart = 32; break;  // MY=1, MX=1 (pins at bottom)
-      case 1: _xstart = 32; _ystart = 0;  break;  // MY=1, MV=1
-      case 2: _xstart = 0;  _ystart = 0;  break;  // MY=0, MX=0 (pins at top)
-      case 3: _xstart = 0;  _ystart = 0;  break;  // MX=1, MV=1
+      case 0: _xstart = 0;  _ystart = 32; break;
+      case 1: _xstart = 32; _ystart = 0;  break;
+      case 2: _xstart = 0;  _ystart = 0;  break;
+      case 3: _xstart = 0;  _ystart = 0;  break;
     }
   }
 
-  // Wipe the full 128x160 ST7735S GRAM black so no uninitialized static remains.
   void clearAllGRAM() {
     uint8_t oldX = _xstart, oldY = _ystart;
     _xstart = 0;
@@ -74,6 +82,13 @@ public:
     _ystart = oldY;
   }
 
+  void setClockHz(uint32_t hz) {
+    hz_ = hz;
+    setSPISpeed(hz_);
+  }
+
+  uint32_t clockHz() const { return hz_; }
+
 protected:
   void begin(uint32_t) override { Adafruit_ST7735::begin(hz_); }
 
@@ -82,17 +97,23 @@ private:
 };
 
 SlowST7735 tft(TFT_CS, TFT_DC, TFT_RST, TFT_SPI_HZ);
-JPEGDEC jpeg;
-
-// Full 128x128 RGB565 framebuffer (32 KB) so each frame goes out in one clean
-// drawRGBBitmap() transfer with zero MCU-window misalignment or tearing.
 static uint16_t frameBuf[VIDEO_WIDTH * VIDEO_HEIGHT];
+#else
+#error "Select DISPLAY_ST7789_240X320 or DISPLAY_ST7735_128X128 in display_config.h"
+#endif
+
+static JPEGDEC jpeg;
 
 static uint32_t currentClip = 0;
 static uint32_t clipFrame = 0;
 static uint32_t nextFrameMs = 0;
 static uint32_t frameIntervalMs = 1000UL / VIDEO_FPS;
+static uint32_t lastFrameDrawMs = 0;
 static bool logCallbacks = true;
+static uint8_t currentRotation = 0;
+static bool currentInvert = TFT_INIT_INV;
+static int16_t drawOffX = 0;
+static int16_t drawOffY = 0;
 
 static volatile bool bootBtnPressed = false;
 static bool btnCooldownActive = false;
@@ -101,8 +122,67 @@ static uint32_t btnHighSinceMs = 0;
 static constexpr uint32_t BTN_MIN_SWITCH_MS = 200;
 static constexpr uint32_t BTN_RELEASE_STABLE_MS = 50;
 
+static String serialLine;
+
 void IRAM_ATTR onBootBtnFall() {
   bootBtnPressed = true;
+}
+
+static void updateDrawOffsets() {
+  drawOffX = (tft.width() - (int16_t)VIDEO_WIDTH) / 2;
+  drawOffY = (tft.height() - (int16_t)VIDEO_HEIGHT) / 2;
+}
+
+static void applyRotation(uint8_t r) {
+  currentRotation = r & 3;
+#if defined(DISPLAY_ST7789_240X320)
+  tft.setRotation(currentRotation);
+#else
+  tft.setRotationKMR(currentRotation);
+#endif
+  updateDrawOffsets();
+  tft.fillScreen(ST77XX_BLACK);
+}
+
+static void runColorBarTest() {
+  int16_t w = tft.width();
+  int16_t h = tft.height();
+  int16_t bw = w / 4;
+  tft.fillRect(0, 0, bw, h, ST77XX_RED);
+  tft.fillRect(bw, 0, bw, h, ST77XX_GREEN);
+  tft.fillRect(bw * 2, 0, bw, h, ST77XX_BLUE);
+  tft.fillRect(bw * 3, 0, w - bw * 3, h, ST77XX_WHITE);
+  delay(800);
+  tft.fillScreen(ST77XX_BLACK);
+}
+
+static void initDisplay(uint32_t spiHz) {
+  SPI.end();
+  SPI.begin(TFT_SCLK, -1, TFT_MOSI, -1);
+  tft.setClockHz(spiHz);
+#if defined(DISPLAY_ST7789_240X320)
+  tft.init(TFT_PANEL_W, TFT_PANEL_H, SPI_MODE0);
+  tft.setSPISpeed(spiHz);
+  tft.invertDisplay(currentInvert);
+  applyRotation(currentRotation);
+#else
+  tft.initR(INITR_144GREENTAB);
+  tft.clearAllGRAM();
+  tft.invertDisplay(currentInvert);
+  applyRotation(currentRotation);
+#endif
+}
+
+static void printInfo() {
+  const VideoClip &clip = video_clips[currentClip];
+  Serial.printf("Info: clip=%lu/%u [%s] (%lu frames @ %u fps) | video=%dx%d | "
+                "screen=%dx%d rot=%u inv=%d spi=%.1fMHz | lastFrame=%lu ms | freeHeap=%lu B\n",
+                (unsigned long)(currentClip + 1), (unsigned)VIDEO_CLIP_COUNT,
+                clip.name, (unsigned long)clip.frameCount, (unsigned)clip.fps,
+                VIDEO_WIDTH, VIDEO_HEIGHT, tft.width(), tft.height(),
+                (unsigned)currentRotation, currentInvert ? 1 : 0,
+                tft.clockHz() / 1e6f, (unsigned long)lastFrameDrawMs,
+                (unsigned long)ESP.getFreeHeap());
 }
 
 static void selectClip(uint32_t idx, uint32_t now) {
@@ -111,6 +191,7 @@ static void selectClip(uint32_t idx, uint32_t now) {
   uint16_t fps = video_clips[currentClip].fps;
   frameIntervalMs = (fps > 0) ? (1000UL / fps) : (1000UL / VIDEO_FPS);
   nextFrameMs = now;
+  logCallbacks = true;
   Serial.printf("Clip %lu/%u: %s (%lu frames @ %u fps)\n",
                 (unsigned long)(currentClip + 1), (unsigned)VIDEO_CLIP_COUNT,
                 video_clips[currentClip].name,
@@ -120,7 +201,6 @@ static void selectClip(uint32_t idx, uint32_t now) {
 
 static bool pollBootButton(uint32_t now) {
   if (btnCooldownActive) {
-    // Discard press/release contact bounce until the button stays released.
     bootBtnPressed = false;
     if (digitalRead(BOOT_BTN_PIN) == LOW) {
       btnHighSinceMs = 0;
@@ -154,6 +234,33 @@ static int jpegDrawCallback(JPEGDRAW *pDraw) {
                   pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iWidthUsed,
                   pDraw->iHeight, pDraw->pPixels[0]);
   }
+#if defined(DISPLAY_ST7789_240X320)
+  // Stream MCU blocks directly to ST7789V GRAM (zero full-frame RAM buffer).
+  int16_t srcX = 0;
+  int16_t srcY = 0;
+  int16_t dstX = drawOffX + pDraw->x;
+  int16_t dstY = drawOffY + pDraw->y;
+  int16_t w = pDraw->iWidthUsed;
+  int16_t h = pDraw->iHeight;
+
+  if (dstX < 0) { srcX = -dstX; w -= srcX; dstX = 0; }
+  if (dstY < 0) { srcY = -dstY; h -= srcY; dstY = 0; }
+  if (dstX + w > tft.width())  w = tft.width() - dstX;
+  if (dstY + h > tft.height()) h = tft.height() - dstY;
+  if (w <= 0 || h <= 0) return 1;
+
+  tft.startWrite();
+  tft.setAddrWindow(dstX, dstY, w, h);
+  if (srcX == 0 && srcY == 0 && w == pDraw->iWidth) {
+    tft.writePixels(pDraw->pPixels, (uint32_t)w * (uint32_t)h, true, true);
+  } else {
+    for (int16_t row = 0; row < h; row++) {
+      tft.writePixels(&pDraw->pPixels[(srcY + row) * pDraw->iWidth + srcX],
+                      (uint32_t)w, true, true);
+    }
+  }
+  tft.endWrite();
+#else
   const int copyW = pDraw->iWidthUsed;
   const int stride = pDraw->iWidth;
   for (int row = 0; row < pDraw->iHeight; row++) {
@@ -168,7 +275,64 @@ static int jpegDrawCallback(JPEGDRAW *pDraw) {
            &pDraw->pPixels[row * stride],
            (size_t)w * sizeof(uint16_t));
   }
+#endif
   return 1;
+}
+
+static void handleSerialCommand(String cmd, uint32_t now) {
+  cmd.trim();
+  if (cmd.length() == 0) return;
+
+  if (cmd.equalsIgnoreCase("next")) {
+    selectClip(currentClip + 1, now);
+  } else if (cmd.equalsIgnoreCase("prev")) {
+    selectClip((currentClip + VIDEO_CLIP_COUNT - 1) % VIDEO_CLIP_COUNT, now);
+  } else if (cmd.startsWith("clip ")) {
+    int idx = cmd.substring(5).toInt();
+    if (idx >= 1 && idx <= VIDEO_CLIP_COUNT) {
+      selectClip((uint32_t)(idx - 1), now);
+    } else {
+      Serial.printf("clip must be 1..%u\n", (unsigned)VIDEO_CLIP_COUNT);
+    }
+  } else if (cmd.startsWith("rot ")) {
+    int r = cmd.substring(4).toInt();
+    applyRotation((uint8_t)r);
+    Serial.printf("Rotation set to %u (%dx%d)\n",
+                  (unsigned)currentRotation, tft.width(), tft.height());
+  } else if (cmd.startsWith("inv ")) {
+    currentInvert = (cmd.substring(4).toInt() != 0);
+    tft.invertDisplay(currentInvert);
+    Serial.printf("Invert set to %d\n", currentInvert ? 1 : 0);
+  } else if (cmd.startsWith("spi ")) {
+    float mhz = cmd.substring(4).toFloat();
+    if (mhz >= 1.0f && mhz <= 40.0f) {
+      uint32_t hz = (uint32_t)(mhz * 1000000.0f);
+      initDisplay(hz);
+      Serial.printf("SPI clock set to %.1f MHz (re-initialized)\n", hz / 1e6f);
+    } else {
+      Serial.println("spi must be 1..40 (MHz)");
+    }
+  } else if (cmd.equalsIgnoreCase("test")) {
+    Serial.println("Running RGB+White color bar test...");
+    runColorBarTest();
+  } else if (cmd.equalsIgnoreCase("info")) {
+    printInfo();
+  } else {
+    Serial.println("Commands: next | prev | clip <1..N> | rot <0..3> | inv <0|1> | spi <MHz> | test | info");
+  }
+}
+
+static void pollSerial(uint32_t now) {
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      handleSerialCommand(serialLine, now);
+      serialLine = "";
+    } else if (serialLine.length() < 64) {
+      serialLine += c;
+    }
+  }
 }
 
 void setup() {
@@ -176,26 +340,35 @@ void setup() {
   delay(300);
 
   Serial.println();
-  Serial.println("=== EvaBox 128x128 Video Player ===");
-  Serial.printf("Clips: %u | Total frames: %u @ %u fps (%lu bytes)\n",
-                (unsigned)VIDEO_CLIP_COUNT, (unsigned)VIDEO_FRAME_COUNT,
-                (unsigned)VIDEO_FPS, (unsigned long)VIDEO_TOTAL_BYTES);
+#if defined(DISPLAY_ST7789_240X320)
+  Serial.println("=== EvaPulse 2.0\" ST7789V (240x320) Video Player ===");
+  currentRotation = (VIDEO_WIDTH > VIDEO_HEIGHT) ? 1 : 0;
+#else
+  Serial.println("=== EvaPulse 1.44\" ST7735S (128x128) Video Player ===");
+  currentRotation = 2;
+#endif
+  Serial.printf("Pins: CS=%d DC=%d RST=%d MOSI(SDA)=%d SCLK(SCL)=%d BOOT=%d\n",
+                TFT_CS, TFT_DC, TFT_RST, TFT_MOSI, TFT_SCLK, BOOT_BTN_PIN);
+  Serial.printf("Video: %dx%d | Clips: %u | Total frames: %u (%lu bytes)\n",
+                VIDEO_WIDTH, VIDEO_HEIGHT, (unsigned)VIDEO_CLIP_COUNT,
+                (unsigned)VIDEO_FRAME_COUNT, (unsigned long)VIDEO_TOTAL_BYTES);
   Serial.printf("Press BOOT button (GPIO %d) to switch animations.\n", BOOT_BTN_PIN);
+  Serial.println("Serial commands: next | prev | clip <1..N> | rot <0..3> | inv <0|1> | spi <MHz> | test | info");
 
   pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BOOT_BTN_PIN), onBootBtnFall, FALLING);
 
-  SPI.begin(TFT_SCLK, -1, TFT_MOSI, -1);
-  tft.initR(INITR_144GREENTAB);
-  tft.clearAllGRAM();
-  tft.setRotationKMR(2);    // Change 0..3 to rotate (all 4 cover full 128x128)
-  // tft.invertDisplay(true); // Uncomment if colors look inverted
+  initDisplay(TFT_SPI_HZ);
+  runColorBarTest();
 
   selectClip(0, millis());
+  printInfo();
 }
 
 void loop() {
   uint32_t now = millis();
+
+  pollSerial(now);
 
   if (VIDEO_CLIP_COUNT > 1 && pollBootButton(now)) {
     selectClip(currentClip + 1, now);
@@ -214,19 +387,26 @@ void loop() {
   int frameLen = (int)(endOff - startOff);
 
   uint32_t t0 = millis();
-  int opened = jpeg.openFLASH(video_mjpeg + startOff, frameLen, jpegDrawCallback);
+  int opened = jpeg.openFLASH((uint8_t *)(video_mjpeg + startOff), frameLen, jpegDrawCallback);
   if (opened) {
+#if defined(DISPLAY_ST7789_240X320)
+    jpeg.setPixelType(RGB565_BIG_ENDIAN);
+#else
     jpeg.setPixelType(RGB565_LITTLE_ENDIAN);
+#endif
     int decoded = jpeg.decode(0, 0, 0);
     jpeg.close();
+#if !defined(DISPLAY_ST7789_240X320)
     if (decoded) {
       tft.drawRGBBitmap(0, 0, frameBuf, VIDEO_WIDTH, VIDEO_HEIGHT);
     }
+#endif
+    lastFrameDrawMs = millis() - t0;
     if (logCallbacks) {
       Serial.printf("Frame %lu: open=%d decode=%d err=%d %dx%d total=%lu ms\n",
                     (unsigned long)frameIndex, opened, decoded,
                     jpeg.getLastError(), jpeg.getWidth(), jpeg.getHeight(),
-                    (unsigned long)(millis() - t0));
+                    (unsigned long)lastFrameDrawMs);
       logCallbacks = false;
     }
   }
