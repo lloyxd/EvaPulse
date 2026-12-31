@@ -7,8 +7,13 @@
 #pragma once
 
 #include "../app_types.h"
+#include "../audio/music_box.h"
+#include "../gfx/emotion_bubbles.h"
 #include "../prng.h"
 #include "character_actor.h"
+#include "choreography_patterns.h"
+#include "friendship_system.h"
+#include "physics_materials.h"
 #include "physics_world.h"
 
 #include <cmath>
@@ -31,6 +36,10 @@ struct DirectorOutputs {
   WeatherMood weather;
   TrioScene activeScene;
   const char *bannerText;
+  EmotionKind emoteCue[CHAR_COUNT];
+  MelodyId melodyCue;
+  bool flashFx;
+  float windFx;
 };
 
 class InteractionDirector {
@@ -73,7 +82,16 @@ public:
     pendingNote_ = false;
     pendingPuff_ = -1;
     pendingShake_ = 0.0f;
+    pendingMelody_ = MELODY_NONE;
+    pendingFlash_ = false;
+    pendingWind_ = 0.0f;
+    sceneCued_ = false;
+    huddleCued_ = false;
+    napCued_ = false;
+    friendship_.reset();
+    pendingCurious_ = -1;
     for (int i = 0; i < 4; ++i) pendingSfxPitch_[i] = 1.0f;
+    for (int i = 0; i < CHAR_COUNT; ++i) pendingEmote_[i] = EMOTE_NONE;
     enterScene(SCENE_FREE_ROAM, false);
     rebuildRender(0.0f);
   }
@@ -83,6 +101,7 @@ public:
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.05f) dt = 0.05f;
 
+    friendship_.update(dt);
     clearOutputs(out);
     sceneTime_ += dt;
     idleTime_ += dt;
@@ -129,7 +148,7 @@ public:
     }
     recoverFinishedAnims();
     rebuildRender(world_.timeSec());
-    fillPersistentOutputs(out);
+    fillPersistentOutputs(motion, out);
   }
 
   void triggerScene(TrioScene s) {
@@ -166,6 +185,8 @@ public:
   }
   TrioScene activeScene() const { return scene_; }
   WeatherMood weather() const { return weather_; }
+  const FriendshipSystem &friendship() const { return friendship_; }
+  SurfaceMaterial surfaceMaterial() const { return materialForWeather(weather_); }
 
 private:
   static constexpr float kCenterX = 160.0f;
@@ -187,6 +208,10 @@ private:
     out.weather = WEATHER_SUNNY;
     out.activeScene = SCENE_FREE_ROAM;
     out.bannerText = "";
+    for (int i = 0; i < CHAR_COUNT; ++i) out.emoteCue[i] = EMOTE_NONE;
+    out.melodyCue = MELODY_NONE;
+    out.flashFx = false;
+    out.windFx = 0.0f;
   }
 
   static float clampf(float v, float lo, float hi) {
@@ -217,6 +242,29 @@ private:
     bannerHold_ = holdSec;
   }
 
+  static void cueEmote(DirectorOutputs &out, CharId id, EmotionKind kind) {
+    if (static_cast<uint8_t>(id) >= CHAR_COUNT) return;
+    if (kind == EMOTE_NONE || kind >= EMOTE_COUNT) return;
+    out.emoteCue[id] = kind;
+  }
+
+  static void cueEmoteAll(DirectorOutputs &out, EmotionKind kind) {
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      cueEmote(out, static_cast<CharId>(i), kind);
+    }
+  }
+
+  static void cueMelody(DirectorOutputs &out, MelodyId id) {
+    if (id == MELODY_NONE || id >= MELODY_COUNT) return;
+    out.melodyCue = id;
+  }
+
+  static void cueWind(DirectorOutputs &out, float amount) {
+    if (amount < 0.0f) amount = 0.0f;
+    if (amount > 1.0f) amount = 1.0f;
+    if (amount > out.windFx) out.windFx = amount;
+  }
+
   void setAnim(CharId id, AnimSlot slot, bool forceRestart = false) {
     if (forceLock_[id]) return;
     actors_[id].setState(slot, forceRestart);
@@ -238,6 +286,9 @@ private:
     scene_ = s;
     sceneTime_ = 0.0f;
     spinThenDance_ = (s == SCENE_SPIN_VORTEX);
+    sceneCued_ = false;
+    huddleCued_ = false;
+    napCued_ = false;
     for (int i = 0; i < CHAR_COUNT; ++i) forceLock_[i] = false;
 
     switch (s) {
@@ -327,6 +378,8 @@ private:
     if (mag > 1.0f) mag = 1.0f;
 
     sfxPitchHint_ = pitchFromIntensity(mag, 0.0f);
+    friendship_.onGesture(g, mag);
+    if (friendship_.comboStreak() >= 5) cueMelody(out, MELODY_CELEBRATION);
 
     switch (g) {
       case GESTURE_SHAKE_HARD:
@@ -340,6 +393,8 @@ private:
         out.acornBurst = true;
         out.screenShakeMag = 7.5f * mag;
         out.sparkleBurst = true;
+        cueEmoteAll(out, EMOTE_DIZZY);
+        cueWind(out, mag);
         break;
 
       case GESTURE_SHAKE_MILD:
@@ -369,6 +424,9 @@ private:
           out.acornBurst = true;
           out.sparkleBurst = true;
           out.screenShakeMag = 6.2f * mag;
+          cueEmoteAll(out, vortex ? EMOTE_DIZZY : EMOTE_EXCLAMATION);
+          cueMelody(out, MELODY_CELEBRATION);
+          cueWind(out, mag);
           shakeCombo_ = 0;
           shakeComboWindow_ = 0.0f;
           idleTime_ = 0.0f;
@@ -384,6 +442,7 @@ private:
         pushSfx(out, SFX_CHU_CHIRP, sfxPitchHint_ + 0.05f);
         out.leafBurst = true;
         if (shakeCombo_ >= 2) out.sparkleBurst = true;
+        cueEmoteAll(out, EMOTE_EXCLAMATION);
         idleTime_ = 0.0f;
         break;
 
@@ -407,6 +466,7 @@ private:
         }
         pushSfx(out, SFX_TAP_BOING, pitchFromIntensity(mag, -0.04f));
         out.puffChar = CHAR_CHIBI;
+        cueEmoteAll(out, EMOTE_EXCLAMATION);
         idleTime_ = 0.0f;
         break;
       }
@@ -416,6 +476,10 @@ private:
         pushSfx(out, SFX_DOUBLE_TAP_POP);
         pushSfx(out, SFX_CHIBI_SQUEAK);
         out.sparkleBurst = true;
+        out.flashFx = true;
+        cueEmote(out, CHAR_BIG, EMOTE_QUESTION);
+        cueEmote(out, CHAR_CHU, EMOTE_QUESTION);
+        cueEmote(out, CHAR_CHIBI, EMOTE_DIZZY);
         break;
 
       case GESTURE_TILT_LEFT:
@@ -427,6 +491,7 @@ private:
         world_.applyImpulse(CHAR_CHU, -110.0f, -30.0f);
         world_.applyImpulse(CHAR_CHIBI, -140.0f, -36.0f);
         pushSfx(out, SFX_TILT_WHOOSH_L);
+        cueWind(out, mag);
         idleTime_ = 0.0f;
         break;
 
@@ -439,6 +504,7 @@ private:
         world_.applyImpulse(CHAR_CHU, 110.0f, -30.0f);
         world_.applyImpulse(CHAR_CHIBI, 140.0f, -36.0f);
         pushSfx(out, SFX_TILT_WHOOSH_R);
+        cueWind(out, mag);
         idleTime_ = 0.0f;
         break;
 
@@ -446,12 +512,16 @@ private:
         enterScene(SCENE_UMBRELLA_RAIN, true);
         pushSfx(out, SFX_RAIN_DROP);
         out.rainActive = true;
+        cueMelody(out, MELODY_RAIN_LULLABY);
+        cueEmoteAll(out, EMOTE_QUESTION);
         break;
 
       case GESTURE_TILT_BACK:
         enterScene(SCENE_BALL_PASS, true);
         pushSfx(out, SFX_CHU_CHIRP);
         out.sparkleBurst = true;
+        cueEmote(out, CHAR_CHU, EMOTE_QUESTION);
+        cueEmote(out, CHAR_CHIBI, EMOTE_QUESTION);
         break;
 
       case GESTURE_FLIP_UPSIDE_DOWN:
@@ -468,12 +538,16 @@ private:
         world_.applyImpulse(CHAR_CHIBI, (g == GESTURE_SPIN_CW) ? 160.0f : -160.0f, -110.0f);
         pushSfx(out, SFX_SPIN_TWIRL);
         out.sparkleBurst = true;
+        cueEmoteAll(out, EMOTE_DIZZY);
+        cueWind(out, mag);
         break;
 
       case GESTURE_FREEFALL:
         enterScene(SCENE_FREEFALL_ZERO_G, true);
         pushSfx(out, SFX_FREEFALL_WHEE);
         out.sparkleBurst = true;
+        cueEmoteAll(out, EMOTE_EXCLAMATION);
+        cueWind(out, 0.55f);
         break;
 
       case GESTURE_GENTLE_ROCK:
@@ -482,12 +556,14 @@ private:
         setAnim(CHAR_CHIBI, ANIM_SIT, true);
         weather_ = WEATHER_TWILIGHT;
         pushSfx(out, SFX_COZY_PURR);
+        cueEmoteAll(out, EMOTE_HEART);
         idleTime_ = 0.0f;
         break;
 
       case GESTURE_STILL_SLEEP:
         enterScene(SCENE_COZY_NAP, true);
         pushSfx(out, SFX_COZY_PURR);
+        cueEmoteAll(out, EMOTE_SLEEP);
         break;
 
       default:
@@ -549,10 +625,9 @@ private:
         weather_ = WEATHER_RAINY;
         out.rainActive = true;
         const float bigX = world_.body(CHAR_BIG).x;
-        const float chuSlot =
-            bigX - (world_.body(CHAR_BIG).halfW * 0.38f + world_.body(CHAR_CHU).halfW * 0.42f);
-        const float chibiSlot =
-            bigX + (world_.body(CHAR_BIG).halfW * 0.36f + world_.body(CHAR_CHIBI).halfW * 0.40f);
+        const FormationTargets shelter = planUmbrellaShelter(bigX);
+        const float chuSlot = shelter.targetX[CHAR_CHU];
+        const float chibiSlot = shelter.targetX[CHAR_CHIBI];
         world_.setWalkDrive(CHAR_BIG, (kCenterX - bigX) * 1.4f);
         world_.setWalkDrive(CHAR_CHU, (chuSlot - world_.body(CHAR_CHU).x) * 2.8f);
         world_.setWalkDrive(CHAR_CHIBI, (chibiSlot - world_.body(CHAR_CHIBI).x) * 3.0f);
@@ -562,6 +637,10 @@ private:
         const bool chibiHuddled = std::fabs(world_.body(CHAR_CHIBI).x - chibiSlot) < 10.0f;
         setAnim(CHAR_CHU, chuHuddled ? ANIM_CURIOUS_INSPECT : ANIM_WALK);
         setAnim(CHAR_CHIBI, chibiHuddled ? ANIM_PEEKABOO : ANIM_WALK);
+        if (chuHuddled && chibiHuddled && !huddleCued_) {
+          cueEmoteAll(out, EMOTE_HEART);
+          huddleCued_ = true;
+        }
         if (actors_[CHAR_BIG].currentState() == ANIM_PLAY_A &&
             actors_[CHAR_BIG].stateElapsedSec() > 1.1f) {
           setAnim(CHAR_BIG, ANIM_PLAY_B, true);
@@ -582,6 +661,10 @@ private:
 
       case SCENE_PEEKABOO_CHAIN:
         out.sparkleBurst = sceneTime_ < 0.22f;
+        if (sceneTime_ < 0.22f) {
+          cueEmote(out, CHAR_BIG, EMOTE_QUESTION);
+          cueEmote(out, CHAR_CHU, EMOTE_QUESTION);
+        }
         if (sceneTime_ > 2.8f) enterScene(SCENE_FREE_ROAM, false);
         break;
 
@@ -612,6 +695,8 @@ private:
           pushSfx(out, SFX_SEED_DANCE);
           out.noteBurst = true;
           out.sparkleBurst = true;
+          cueEmoteAll(out, EMOTE_NOTE);
+          cueMelody(out, MELODY_SEED_RITUAL);
         }
         break;
 
@@ -622,22 +707,35 @@ private:
 
       case SCENE_COZY_NAP: {
         weather_ = (sceneTime_ > 2.4f) ? WEATHER_STARRY_NIGHT : WEATHER_TWILIGHT;
-        world_.setWalkDrive(CHAR_BIG, (kCenterX - world_.body(CHAR_BIG).x) * 1.6f);
-        world_.setWalkDrive(CHAR_CHU, (kCenterX - 36.0f - world_.body(CHAR_CHU).x) * 1.8f);
-        world_.setWalkDrive(CHAR_CHIBI, (kCenterX + 34.0f - world_.body(CHAR_CHIBI).x) * 1.8f);
+        const FormationTargets nap = planNapPile(kCenterX);
+        // Sleep once the pile is close enough that the trio can rest together
+        // while remaining outside Big's belly-bounce reach.
         const bool gathered =
-            std::fabs(world_.body(CHAR_BIG).x - kCenterX) < 18.0f &&
-            std::fabs(world_.body(CHAR_CHU).x - (kCenterX - 36.0f)) < 16.0f &&
-            std::fabs(world_.body(CHAR_CHIBI).x - (kCenterX + 34.0f)) < 16.0f;
+            std::fabs(world_.body(CHAR_BIG).x - nap.targetX[CHAR_BIG]) < 18.0f &&
+            std::fabs(world_.body(CHAR_CHU).x - nap.targetX[CHAR_CHU]) < 30.0f &&
+            std::fabs(world_.body(CHAR_CHIBI).x - nap.targetX[CHAR_CHIBI]) < 30.0f;
         if (!gathered) {
+          world_.setWalkDrive(CHAR_BIG,
+                              (nap.targetX[CHAR_BIG] - world_.body(CHAR_BIG).x) * 1.6f);
+          world_.setWalkDrive(CHAR_CHU,
+                              (nap.targetX[CHAR_CHU] - world_.body(CHAR_CHU).x) * 1.8f);
+          world_.setWalkDrive(CHAR_CHIBI,
+                              (nap.targetX[CHAR_CHIBI] - world_.body(CHAR_CHIBI).x) * 1.8f);
           setAnim(CHAR_BIG, ANIM_WALK);
           setAnim(CHAR_CHU, ANIM_WALK);
           setAnim(CHAR_CHIBI, ANIM_WALK);
         } else {
+          world_.setWalkDrive(CHAR_BIG, 0.0f);
+          world_.setWalkDrive(CHAR_CHU, 0.0f);
+          world_.setWalkDrive(CHAR_CHIBI, 0.0f);
           setAnim(CHAR_BIG, ANIM_SLEEP);
           setAnim(CHAR_CHU, ANIM_SLEEP);
           setAnim(CHAR_CHIBI, ANIM_SLEEP);
           out.zzzActive = true;
+          if (!napCued_) {
+            cueEmoteAll(out, EMOTE_SLEEP);
+            napCued_ = true;
+          }
         }
         if (motion.shake_energy > 0.35f || motion.gesture == GESTURE_TAP) {
           enterScene(SCENE_FREE_ROAM, false);
@@ -715,6 +813,10 @@ private:
     if (slot == ANIM_JUMP_PRIMARY) {
       world_.applyImpulse(id, rng_.rangeFloat(-24.0f, 24.0f), -130.0f);
     }
+    if (slot == ANIM_CURIOUS_INSPECT || slot == ANIM_CURIOUS_SCAN || slot == ANIM_PEEK ||
+        slot == ANIM_PEEKABOO) {
+      pendingCurious_ = static_cast<int8_t>(id);
+    }
   }
 
   void maybeStartAutonomous() {
@@ -740,6 +842,11 @@ private:
       pushSfx(out, small == CHAR_CHIBI ? SFX_CHIBI_SQUEAK : SFX_CHU_CHIRP);
       out.sparkleBurst = true;
       out.puffChar = static_cast<int8_t>(small);
+      out.flashFx = true;
+      cueEmote(out, CHAR_BIG, EMOTE_HEART);
+      cueEmote(out, small, EMOTE_HEART);
+      cueMelody(out, MELODY_CELEBRATION);
+      friendship_.onBellyBounce();
       idleTime_ = 0.0f;
     }
     if (events.buddyBumpEvent && scene_ != SCENE_BELLY_BOUNCE) {
@@ -749,6 +856,9 @@ private:
       setAnim(CHAR_CHIBI, ANIM_SPECIAL_A, true);
       pushSfx(out, SFX_CHU_CHIRP);
       out.puffChar = CHAR_CHIBI;
+      cueEmote(out, CHAR_CHU, EMOTE_HAPPY_SPARK);
+      cueEmote(out, CHAR_CHIBI, EMOTE_HAPPY_SPARK);
+      friendship_.onBuddyBump();
       idleTime_ = 0.0f;
     }
     for (int i = 0; i < CHAR_COUNT; ++i) {
@@ -815,9 +925,11 @@ private:
   }
 
   void lineUpForDance() {
-    world_.setWalkDrive(CHAR_BIG, (kCenterX - world_.body(CHAR_BIG).x) * 2.0f);
-    world_.setWalkDrive(CHAR_CHU, (kCenterX - 48.0f - world_.body(CHAR_CHU).x) * 2.2f);
-    world_.setWalkDrive(CHAR_CHIBI, (kCenterX + 46.0f - world_.body(CHAR_CHIBI).x) * 2.2f);
+    const FormationTargets dance = planSeedDanceCircle(kCenterX);
+    world_.setWalkDrive(CHAR_BIG, (dance.targetX[CHAR_BIG] - world_.body(CHAR_BIG).x) * 2.0f);
+    world_.setWalkDrive(CHAR_CHU, (dance.targetX[CHAR_CHU] - world_.body(CHAR_CHU).x) * 2.2f);
+    world_.setWalkDrive(CHAR_CHIBI,
+                        (dance.targetX[CHAR_CHIBI] - world_.body(CHAR_CHIBI).x) * 2.2f);
     setAnim(CHAR_BIG, ANIM_SEED_DANCE);
     setAnim(CHAR_CHU, ANIM_SPECIAL_A);
     setAnim(CHAR_CHIBI, ANIM_SEED_DANCE);
@@ -847,6 +959,12 @@ private:
     pendingNote_ = pendingNote_ || src.noteBurst;
     if (src.puffChar >= 0) pendingPuff_ = src.puffChar;
     if (src.screenShakeMag > pendingShake_) pendingShake_ = src.screenShakeMag;
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      if (src.emoteCue[i] != EMOTE_NONE) pendingEmote_[i] = src.emoteCue[i];
+    }
+    if (src.melodyCue != MELODY_NONE) pendingMelody_ = src.melodyCue;
+    pendingFlash_ = pendingFlash_ || src.flashFx;
+    if (src.windFx > pendingWind_) pendingWind_ = src.windFx;
   }
 
   void drainPending(DirectorOutputs &out) {
@@ -860,15 +978,25 @@ private:
     if (pendingNote_) out.noteBurst = true;
     if (pendingPuff_ >= 0) out.puffChar = pendingPuff_;
     if (pendingShake_ > out.screenShakeMag) out.screenShakeMag = pendingShake_;
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      if (pendingEmote_[i] != EMOTE_NONE) out.emoteCue[i] = pendingEmote_[i];
+      pendingEmote_[i] = EMOTE_NONE;
+    }
+    if (pendingMelody_ != MELODY_NONE) out.melodyCue = pendingMelody_;
+    if (pendingFlash_) out.flashFx = true;
+    if (pendingWind_ > out.windFx) out.windFx = pendingWind_;
     pendingLeaf_ = false;
     pendingAcorn_ = false;
     pendingSparkle_ = false;
     pendingNote_ = false;
     pendingPuff_ = -1;
     pendingShake_ = 0.0f;
+    pendingMelody_ = MELODY_NONE;
+    pendingFlash_ = false;
+    pendingWind_ = 0.0f;
   }
 
-  void fillPersistentOutputs(DirectorOutputs &out) {
+  void fillPersistentOutputs(const MotionState &motion, DirectorOutputs &out) {
     out.weather = weather_;
     out.activeScene = scene_;
     out.bannerText = (bannerHold_ > 0.0f) ? bannerText_ : "";
@@ -880,9 +1008,72 @@ private:
     if (scene_ == SCENE_EARTHQUAKE && out.screenShakeMag < 1.0f) {
       out.screenShakeMag = 2.4f;
     }
+
+    if (!sceneCued_) {
+      switch (scene_) {
+        case SCENE_SEED_DANCE:
+          cueMelody(out, MELODY_SEED_RITUAL);
+          cueEmoteAll(out, EMOTE_NOTE);
+          break;
+        case SCENE_UMBRELLA_RAIN:
+          cueMelody(out, MELODY_RAIN_LULLABY);
+          break;
+        case SCENE_PARADE:
+          cueMelody(out, MELODY_TRIO_PARADE);
+          cueEmoteAll(out, EMOTE_HAPPY_SPARK);
+          break;
+        case SCENE_PEEKABOO_CHAIN:
+          if (out.emoteCue[CHAR_BIG] == EMOTE_NONE) cueEmote(out, CHAR_BIG, EMOTE_QUESTION);
+          if (out.emoteCue[CHAR_CHU] == EMOTE_NONE) cueEmote(out, CHAR_CHU, EMOTE_QUESTION);
+          if (out.emoteCue[CHAR_CHIBI] == EMOTE_NONE) {
+            cueEmote(out, CHAR_CHIBI, EMOTE_QUESTION);
+          }
+          break;
+        case SCENE_EARTHQUAKE:
+        case SCENE_SPIN_VORTEX:
+          cueEmoteAll(out, EMOTE_DIZZY);
+          break;
+        case SCENE_BELLY_BOUNCE:
+          cueEmoteAll(out, EMOTE_HEART);
+          cueMelody(out, MELODY_CELEBRATION);
+          out.flashFx = true;
+          break;
+        case SCENE_COZY_NAP:
+          cueEmoteAll(out, EMOTE_SLEEP);
+          break;
+        default:
+          break;
+      }
+      sceneCued_ = true;
+    }
+
+    if (pendingCurious_ >= 0 && pendingCurious_ < CHAR_COUNT) {
+      cueEmote(out, static_cast<CharId>(pendingCurious_), EMOTE_QUESTION);
+      pendingCurious_ = -1;
+    }
+
+    float wind = std::fabs(motion.tilt_x_norm);
+    if (wind < 0.12f) wind = 0.0f;
+    if (scene_ == SCENE_EARTHQUAKE && wind < 1.0f) wind = 1.0f;
+    if (scene_ == SCENE_SPIN_VORTEX && wind < 0.90f) wind = 0.90f;
+    if ((scene_ == SCENE_UPSIDE_DOWN_FLOAT || scene_ == SCENE_FREEFALL_ZERO_G) &&
+        wind < 0.55f) {
+      wind = 0.55f;
+    }
+    const SurfaceMaterial mat = materialForWeather(weather_);
+    if (weather_ == WEATHER_BREEZY && wind < 0.28f * mat.tiltAccelScale) {
+      wind = 0.28f * mat.tiltAccelScale;
+    }
+    cueWind(out, wind);
+
+    if (scene_ == SCENE_PEEKABOO_CHAIN &&
+        actors_[CHAR_CHIBI].currentState() == ANIM_SPIN_DIZZY && sceneTime_ < 0.18f) {
+      out.flashFx = true;
+    }
   }
 
   PhysicsWorld world_{};
+  FriendshipSystem friendship_{};
   CharacterActor actors_[CHAR_COUNT]{};
   ActorRenderState render_[CHAR_COUNT]{};
   const PackedCharDesc *chars_ = nullptr;
@@ -904,6 +1095,14 @@ private:
   bool pendingNote_ = false;
   int8_t pendingPuff_ = -1;
   float pendingShake_ = 0.0f;
+  EmotionKind pendingEmote_[CHAR_COUNT]{};
+  MelodyId pendingMelody_ = MELODY_NONE;
+  bool pendingFlash_ = false;
+  float pendingWind_ = 0.0f;
+  int8_t pendingCurious_ = -1;
+  bool sceneCued_ = false;
+  bool huddleCued_ = false;
+  bool napCued_ = false;
   uint32_t lastGestureSeq_ = 0;
   int autoIndex_ = 0;
   bool spinThenDance_ = false;
