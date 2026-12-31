@@ -7,9 +7,17 @@
 
 #include "../app_types.h"
 
+#include <cmath>
 #include <cstdint>
 
 namespace totoro {
+
+#ifndef TOTORO_SANITIZE_FINITE_DEFINED
+#define TOTORO_SANITIZE_FINITE_DEFINED
+inline float sanitizeFinite(float v, float fallback = 0.0f) {
+  return std::isfinite(v) ? v : fallback;
+}
+#endif
 
 class FriendshipSystem {
 public:
@@ -28,7 +36,7 @@ public:
   void onGesture(MotionGesture g, float intensity = 0.75f) {
     if (g == GESTURE_NONE || static_cast<uint8_t>(g) >= GESTURE_COUNT) return;
 
-    float mag = intensity;
+    float mag = sanitizeFinite(intensity, 0.75f);
     if (mag < 0.15f) mag = 0.15f;
     if (mag > 1.0f) mag = 1.0f;
 
@@ -115,6 +123,8 @@ public:
       default:
         break;
     }
+
+    sanitizeMood();
   }
 
   void onBellyBounce() {
@@ -135,12 +145,15 @@ public:
   }
 
   void update(float dtSec) {
-    float dt = dtSec;
+    float dt = sanitizeFinite(dtSec, 0.0f);
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 1.0f) dt = 1.0f;
-    if (dt <= 0.0f) return;
+    if (dt <= 0.0f) {
+      sanitizeMood();
+      return;
+    }
 
-    idleSec_ += dt;
+    idleSec_ = sanitizeFinite(idleSec_ + dt);
     if (idleSec_ > 2.5f) comboStreak_ = 0;
 
     excitement_ = approach(excitement_, 0.28f, 0.18f * dt);
@@ -153,11 +166,7 @@ public:
       bump(excitement_, -0.04f * dt);
     }
 
-    excitement_ = clamp01(excitement_);
-    coziness_ = clamp01(coziness_);
-    playfulness_ = clamp01(playfulness_);
-    dizzy_ = clamp01(dizzy_);
-    bondLevel_ = clampf(bondLevel_, 0.0f, 100.0f);
+    sanitizeMood();
   }
 
   float excitement() const { return excitement_; }
@@ -178,6 +187,7 @@ public:
 
 private:
   static float clampf(float v, float lo, float hi) {
+    v = sanitizeFinite(v, lo);
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
@@ -186,6 +196,8 @@ private:
   static float clamp01(float v) { return clampf(v, 0.0f, 1.0f); }
 
   static float approach(float value, float target, float step) {
+    value = sanitizeFinite(value, target);
+    step = sanitizeFinite(step);
     if (step < 0.0f) step = 0.0f;
     if (value < target) {
       value += step;
@@ -197,9 +209,23 @@ private:
     return value;
   }
 
-  static void bump(float &value, float delta) { value = clamp01(value + delta); }
+  static void bump(float &value, float delta) {
+    value = clamp01(sanitizeFinite(value) + sanitizeFinite(delta));
+  }
 
-  void bumpBond(float delta) { bondLevel_ = clampf(bondLevel_ + delta, 0.0f, 100.0f); }
+  void bumpBond(float delta) {
+    bondLevel_ = clampf(sanitizeFinite(bondLevel_, 14.0f) + sanitizeFinite(delta), 0.0f, 100.0f);
+  }
+
+  void sanitizeMood() {
+    excitement_ = clamp01(excitement_);
+    coziness_ = clamp01(coziness_);
+    playfulness_ = clamp01(playfulness_);
+    dizzy_ = clamp01(dizzy_);
+    bondLevel_ = clampf(bondLevel_, 0.0f, 100.0f);
+    idleSec_ = sanitizeFinite(idleSec_);
+    if (idleSec_ < 0.0f) idleSec_ = 0.0f;
+  }
 
   float excitement_ = 0.32f;
   float coziness_ = 0.42f;
