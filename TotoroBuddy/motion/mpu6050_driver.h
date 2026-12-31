@@ -44,7 +44,7 @@ public:
 
 #ifdef ARDUINO
     Wire.begin(sda_, scl_, i2cHz_);
-    Wire.setTimeOut(20);
+    Wire.setTimeOut(15);
 
     const uint8_t candidates[2] = {MPU_ADDR_PRIMARY, MPU_ADDR_ALT};
     for (uint8_t i = 0; i < 2; ++i) {
@@ -134,7 +134,11 @@ public:
     out.gx_dps = gx;
     out.gy_dps = gy;
     out.gz_dps = gz;
-    out.temp_c = static_cast<float>(rawTemp) / 340.0f + 36.53f;
+    if (whoAmI_ == 0x70 || whoAmI_ == 0x71 || whoAmI_ == 0x72 || whoAmI_ == 0x73) {
+      out.temp_c = static_cast<float>(rawTemp) / 333.87f + 21.0f;
+    } else {
+      out.temp_c = static_cast<float>(rawTemp) / 340.0f + 36.53f;
+    }
     out.timestamp_ms = nowMs();
     out.valid = true;
     lastRaw_ = out;
@@ -384,7 +388,7 @@ private:
   bool configureChip() {
     if (!writeReg(kRegPwrMgmt1, 0x01)) return false;     // wake, PLL X-gyro
     delay(50);
-    if (!writeReg(kRegSmplrtDiv, 4)) return false;       // 200 Hz
+    if (!writeReg(kRegSmplrtDiv, 9)) return false;       // 100 Hz (DLPF output)
     if (!writeReg(kRegConfig, 0x03)) return false;       // 44 Hz DLPF
     if (!writeReg(kRegGyroConfig, 0x10)) return false;   // ±1000 dps
     if (!writeReg(kRegAccelConfig, 0x10)) return false;  // ±8 g
@@ -398,7 +402,7 @@ private:
                   static_cast<unsigned long>(errorCount_));
     consecutiveFails_ = 0;
     Wire.begin(sda_, scl_, i2cHz_);
-    Wire.setTimeOut(20);
+    Wire.setTimeOut(15);
     delay(5);
     if (addr_ != 0 && configureChip()) {
       online_ = true;
