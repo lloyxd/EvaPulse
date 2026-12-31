@@ -1,0 +1,243 @@
+/*
+  EvaPulse TotoroBuddy — MotionEngine: 200 Hz IMU sampling, filtering, gestures.
+  FreeRTOS task helpers are compiled only when ARDUINO is defined.
+*/
+#pragma once
+
+#include "../app_types.h"
+#include "mpu6050_driver.h"
+#include "imu_filter.h"
+#include "gesture_detector.h"
+
+#include <stdint.h>
+
+#ifdef ARDUINO
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
+
+namespace totoro {
+
+class MotionEngine {
+public:
+  static constexpr uint32_t kSampleHz = 200;
+  static constexpr uint32_t kSamplePeriodMs = 5;
+  static constexpr float kSampleDtSec = 0.005f;
+  static constexpr uint32_t kTaskStackBytes = 6144;
+  static constexpr uint8_t kTaskPriority = 3;
+  static constexpr int kTaskCore = 0;
+
+  MotionEngine()
+      : taskRunning_(false),
+        syntheticPending_(false),
+        syntheticGesture_(GESTURE_NONE),
+        syntheticIntensity_(0.0f),
+        lastTickMs_(0)
+#ifndef ARDUINO
+        ,
+        hostMs_(0)
+#endif
+  {
+    snapshot_ = MotionState{};
+    snapshot_.grav_z = 1.0f;
+    snapshot_.total_accel_g = 1.0f;
+    lastRaw_ = ImuRawSample{};
+#ifdef ARDUINO
+    taskHandle_ = nullptr;
+    mux_ = portMUX_INITIALIZER_UNLOCKED;
+#endif
+  }
+
+  bool begin() {
+    const bool online = driver_.begin();
+    if (online) {
+      driver_.calibrate(120);
+    }
+
+    lock();
+    filter_.reset();
+    detector_.reset();
+    snapshot_ = MotionState{};
+    snapshot_.grav_z = 1.0f;
+    snapshot_.total_accel_g = 1.0f;
+    snapshot_.imu_online = driver_.isOnline();
+    lastTickMs_ = nowMs();
+    unlock();
+    return online;
+  }
+
+  bool startTask() {
+#ifdef ARDUINO
+    if (taskRunning_) {
+      return true;
+    }
+    const BaseType_t ok = xTaskCreatePinnedToCore(
+        &MotionEngine::taskThunk,
+        "totoro_motion",
+        kTaskStackBytes,
+        this,
+        kTaskPriority,
+        &taskHandle_,
+        kTaskCore);
+    taskRunning_ = (ok == pdPASS);
+    return taskRunning_;
+#else
+    return false;
+#endif
+  }
+
+  void poll() {
+    if (taskRunning_) {
+      return;
+    }
+    stepOnce();
+  }
+
+  void getSnapshot(MotionState &out) {
+    lock();
+    out = snapshot_;
+    unlock();
+  }
+
+  void recalibrate() {
+    if (driver_.isOnline()) {
+      driver_.calibrate(120);
+    }
+    lock();
+    filter_.reset();
+    detector_.reset();
+    snapshot_.gesture = GESTURE_NONE;
+    snapshot_.gesture_intensity = 0.0f;
+    unlock();
+  }
+
+  void injectSyntheticGesture(MotionGesture g, float intensity) {
+    lock();
+    syntheticPending_ = true;
+    syntheticGesture_ = g;
+    syntheticIntensity_ = intensity;
+    detector_.inject(g, intensity);
+    detector_.applyTo(snapshot_);
+    syntheticPending_ = false;
+    unlock();
+  }
+
+  void getLastRaw(ImuRawSample &out) {
+    lock();
+    out = lastRaw_;
+    unlock();
+  }
+
+  Mpu6050Driver &driver() { return driver_; }
+  const Mpu6050Driver &driver() const { return driver_; }
+  ImuFilter &filter() { return filter_; }
+  GestureDetector &detector() { return detector_; }
+
+  bool imuOnline() const { return driver_.isOnline(); }
+  bool taskRunning() const { return taskRunning_; }
+
+  void setAxisMap(int8_t xFrom, int8_t yFrom, int8_t zFrom) {
+    driver_.setAxisMap(xFrom, yFrom, zFrom);
+  }
+
+  void setAxisMap(bool swapXY, bool invertX, bool invertY, bool invertZ) {
+    driver_.setAxisMap(swapXY, invertX, invertY, invertZ);
+  }
+
+  void remapAxes(bool swapXY, bool invertX, bool invertY, bool invertZ = false) {
+    driver_.remapAxes(swapXY, invertX, invertY, invertZ);
+  }
+
+private:
+  static uint32_t nowMs() {
+#ifdef ARDUINO
+    return millis();
+#else
+    return 0;
+#endif
+  }
+
+  void lock() {
+#ifdef ARDUINO
+    portENTER_CRITICAL(&mux_);
+#endif
+  }
+
+  void unlock() {
+#ifdef ARDUINO
+    portEXIT_CRITICAL(&mux_);
+#endif
+  }
+
+  void stepOnce() {
+    ImuRawSample raw;
+    const bool ok = driver_.readSample(raw);
+    if (!ok) {
+      raw.valid = false;
+      raw.timestamp_ms = nowMs();
+    }
+
+    uint32_t now = raw.timestamp_ms != 0 ? raw.timestamp_ms : nowMs();
+#ifndef ARDUINO
+    hostMs_ += kSamplePeriodMs;
+    now = hostMs_;
+    raw.timestamp_ms = now;
+#endif
+    float dt = kSampleDtSec;
+    if (lastTickMs_ != 0 && now > lastTickMs_) {
+      dt = static_cast<float>(now - lastTickMs_) * 0.001f;
+    }
+    lastTickMs_ = now;
+
+    lock();
+    lastRaw_ = raw;
+    filter_.update(raw, dt);
+    MotionState filtered = filter_.state();
+    filtered.imu_online = driver_.isOnline() && raw.valid;
+    detector_.update(filtered, dt, now);
+    detector_.applyTo(filtered);
+    if (syntheticPending_) {
+      detector_.inject(syntheticGesture_, syntheticIntensity_);
+      detector_.applyTo(filtered);
+      syntheticPending_ = false;
+    }
+    snapshot_ = filtered;
+    unlock();
+  }
+
+#ifdef ARDUINO
+  static void taskThunk(void *arg) {
+    MotionEngine *self = static_cast<MotionEngine *>(arg);
+    self->taskLoop();
+  }
+
+  void taskLoop() {
+    TickType_t lastWake = xTaskGetTickCount();
+    const TickType_t period = pdMS_TO_TICKS(kSamplePeriodMs);
+    for (;;) {
+      stepOnce();
+      vTaskDelayUntil(&lastWake, period == 0 ? 1 : period);
+    }
+  }
+
+  TaskHandle_t taskHandle_;
+  portMUX_TYPE mux_;
+#endif
+
+  Mpu6050Driver driver_;
+  ImuFilter filter_;
+  GestureDetector detector_;
+  MotionState snapshot_;
+  ImuRawSample lastRaw_;
+  bool taskRunning_;
+  bool syntheticPending_;
+  MotionGesture syntheticGesture_;
+  float syntheticIntensity_;
+  uint32_t lastTickMs_;
+#ifndef ARDUINO
+  uint32_t hostMs_;
+#endif
+};
+
+}  // namespace totoro
