@@ -17,6 +17,10 @@
 #include "scene_bg.h"
 #include "particles.h"
 #include "hud_overlay.h"
+#include "dirty_strip_tracker.h"
+#include "emotion_bubbles.h"
+#include "ground_props.h"
+#include "transition_fx.h"
 
 #ifdef ARDUINO
 #include <Arduino.h>
@@ -81,7 +85,28 @@ public:
       : shakeOffX_(0.0f),
         shakeOffY_(0.0f),
         shakeVelX_(0.0f),
-        shakeVelY_(0.0f) {}
+        shakeVelY_(0.0f),
+        groundProps_(nullptr),
+        emotionBubbles_(nullptr),
+        transitionFx_(nullptr) {
+    dirtyTracker_.setEnabled(true);
+  }
+
+  void attachWorldLayers(const GroundProps *props = nullptr,
+                         const EmotionBubbles *emotes = nullptr,
+                         const TransitionFx *fx = nullptr) {
+    groundProps_ = props;
+    emotionBubbles_ = emotes;
+    transitionFx_ = fx;
+  }
+
+  void setDirtySkipping(bool enable) { dirtyTracker_.setEnabled(enable); }
+
+  void invalidateAllStrips() { dirtyTracker_.invalidateAll(); }
+
+  uint8_t skippedStripsLastFrame() const {
+    return dirtyTracker_.skippedLastFrame();
+  }
 
   uint16_t *stripBuffer(int slot) { return stripBuf_[slot & 1]; }
   const uint16_t *stripBuffer(int slot) const { return stripBuf_[slot & 1]; }
@@ -165,6 +190,10 @@ public:
       }
     }
 
+    if (groundProps_) {
+      groundProps_->renderToStrip(dst, stripY, stripH, stripW);
+    }
+
     if (actors && catalog && catalog->rleBlob) {
       for (int i = 0; i < n; ++i) {
         const ActorRenderState &a = actors[order[i]];
@@ -179,6 +208,14 @@ public:
     }
 
     particles.renderToStrip(dst, stripY, stripH, stripW);
+    if (emotionBubbles_) {
+      // EmotionBubbles::renderToStrip is non-const but does not mutate state.
+      const_cast<EmotionBubbles *>(emotionBubbles_)
+          ->renderToStrip(dst, stripY, stripH, stripW, actors, actorCount);
+    }
+    if (transitionFx_) {
+      transitionFx_->renderToStrip(dst, stripY, stripH, stripW);
+    }
     hud.renderToStrip(dst, stripY, stripH, stripW);
   }
 
@@ -235,8 +272,10 @@ public:
                     const ParticleSystem &particles, const HudOverlay &hud,
                     const ActorRenderState *actors, int actorCount,
                     const SpriteCatalog *catalog) {
+    dirtyTracker_.beginFrame();
+
     if (!asyncPipeline_) {
-      display.startFrame();
+      bool frameOpen = false;
       for (int s = 0; s < STRIP_COUNT; ++s) {
         const int16_t y = (int16_t)(s * STRIP_H);
         int16_t h = STRIP_H;
@@ -244,9 +283,9 @@ public:
         uint16_t *buf = stripBuf_[s & 1];
         renderSingleStrip(buf, y, h, sceneBg, particles, hud, actors, actorCount,
                           catalog);
-        display.pushStrip(y, h, buf);
+        pushStripIfDirty(display, frameOpen, s, y, h, buf);
       }
-      display.endFrame();
+      if (frameOpen) display.endFrame();
       return;
     }
 
@@ -257,7 +296,7 @@ public:
     pipelineActorCount_ = actorCount;
     pipelineCatalog_ = catalog;
 
-    display.startFrame();
+    bool frameOpen = false;
     requestPipelineStrip(0);
     for (int s = 0; s < STRIP_COUNT; ++s) {
       xSemaphoreTake(stripReadySem_, portMAX_DELAY);
@@ -266,9 +305,10 @@ public:
       if (y + h > SCREEN_H) h = (int16_t)(SCREEN_H - y);
       // Core 0 composites the next ping-pong slot while Core 1 streams this one.
       if (s + 1 < STRIP_COUNT) requestPipelineStrip(s + 1);
-      display.pushStrip(y, h, stripBuf_[s & 1]);
+      // Hash on Core 1 immediately before SPI so the tracker never races Core 0.
+      pushStripIfDirty(display, frameOpen, s, y, h, stripBuf_[s & 1]);
     }
-    display.endFrame();
+    if (frameOpen) display.endFrame();
   }
 #endif
 
@@ -278,6 +318,10 @@ private:
   float shakeOffY_;
   float shakeVelX_;
   float shakeVelY_;
+  const GroundProps *groundProps_;
+  const EmotionBubbles *emotionBubbles_;
+  const TransitionFx *transitionFx_;
+  DirtyStripTracker dirtyTracker_;
 
 #ifdef ARDUINO
   bool asyncPipeline_ = false;
@@ -293,6 +337,18 @@ private:
   int16_t pipelineStripY_ = 0;
   int16_t pipelineStripH_ = 0;
   uint16_t *pipelineDst_ = nullptr;
+
+  void pushStripIfDirty(DisplayDriver &display, bool &frameOpen, int s,
+                        int16_t y, int16_t h, const uint16_t *buf) {
+    if (!dirtyTracker_.stripChanged(s, buf, (size_t)SCREEN_W * (size_t)h)) {
+      return;
+    }
+    if (!frameOpen) {
+      display.startFrame();
+      frameOpen = true;
+    }
+    display.pushStrip(y, h, buf);
+  }
 
   void requestPipelineStrip(int s) {
     const int16_t y = (int16_t)(s * STRIP_H);
