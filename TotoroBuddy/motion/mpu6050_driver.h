@@ -97,7 +97,25 @@ public:
       if (consecutiveFails_ >= kRecoverAfterFails) {
         softRecover();
       }
-      lastRaw_ = out;
+      return false;
+    }
+
+    bool allZero = true;
+    bool allOnes = true;
+    for (uint8_t i = 0; i < 14; ++i) {
+      if (buf[i] != 0x00) {
+        allZero = false;
+      }
+      if (buf[i] != 0xFF) {
+        allOnes = false;
+      }
+    }
+    if (allZero || allOnes) {
+      ++errorCount_;
+      ++consecutiveFails_;
+      if (consecutiveFails_ >= kRecoverAfterFails) {
+        softRecover();
+      }
       return false;
     }
 
@@ -144,7 +162,6 @@ public:
     lastRaw_ = out;
     return true;
 #else
-    lastRaw_ = out;
     return false;
 #endif
   }
@@ -397,10 +414,27 @@ private:
   }
 
   void softRecover() {
-    Serial.printf("[MPU] I2C recovery after %u consecutive failures (total=%lu)\n",
-                  static_cast<unsigned>(consecutiveFails_),
-                  static_cast<unsigned long>(errorCount_));
     consecutiveFails_ = 0;
+
+    // Clock a slave that is holding SDA low off the bus: 9 SCL pulses, then STOP.
+    Wire.end();
+    pinMode(sda_, INPUT_PULLUP);
+    pinMode(scl_, OUTPUT);
+    for (uint8_t i = 0; i < 9; ++i) {
+      digitalWrite(scl_, HIGH);
+      delayMicroseconds(5);
+      digitalWrite(scl_, LOW);
+      delayMicroseconds(5);
+    }
+
+    pinMode(sda_, OUTPUT);
+    digitalWrite(sda_, LOW);
+    delayMicroseconds(5);
+    digitalWrite(scl_, HIGH);
+    delayMicroseconds(5);
+    digitalWrite(sda_, HIGH);
+    delayMicroseconds(5);
+
     Wire.begin(sda_, scl_, i2cHz_);
     Wire.setTimeOut(15);
     delay(5);
