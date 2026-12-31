@@ -49,28 +49,34 @@ public:
     consecutiveFails_ = 0;
 
 #ifdef ARDUINO
-    Wire.begin(sda_, scl_, 100000UL);
-    Wire.setTimeOut(kI2cTimeoutMs);
-
     const uint8_t candidates[2] = {MPU_ADDR_PRIMARY, MPU_ADDR_ALT};
-    for (uint8_t i = 0; i < 2; ++i) {
-      const uint8_t candidate = candidates[i];
-      uint8_t who = 0;
-      if (!probeAddress(candidate, who)) {
-        continue;
+    for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+      // Release any slave holding SDA low if the ESP32 reset mid-I2C-transaction.
+      clearI2cBus();
+      Wire.begin(sda_, scl_, 100000UL);
+      Wire.setTimeOut(kI2cTimeoutMs);
+      delay(attempt == 0 ? 10 : 30);
+
+      for (uint8_t i = 0; i < 2; ++i) {
+        const uint8_t candidate = candidates[i];
+        uint8_t who = 0;
+        if (!probeAddress(candidate, who)) {
+          continue;
+        }
+        if (!isAcceptedWhoAmI(who)) {
+          continue;
+        }
+        addr_ = candidate;
+        whoAmI_ = who;
+        if (!configureChip()) {
+          addr_ = 0;
+          whoAmI_ = 0;
+          continue;
+        }
+        online_ = true;
+        return true;
       }
-      if (!isAcceptedWhoAmI(who)) {
-        continue;
-      }
-      addr_ = candidate;
-      whoAmI_ = who;
-      if (!configureChip()) {
-        addr_ = 0;
-        whoAmI_ = 0;
-        continue;
-      }
-      online_ = true;
-      return true;
+      Wire.end();
     }
     return false;
 #else
@@ -459,11 +465,8 @@ private:
     return true;
   }
 
-  void softRecover() {
-    consecutiveFails_ = 0;
-
+  void clearI2cBus() {
     // Clock a slave that is holding SDA low off the bus: 9 SCL pulses, then STOP.
-    Wire.end();
     pinMode(sda_, INPUT_PULLUP);
     pinMode(scl_, OUTPUT);
     for (uint8_t i = 0; i < 9; ++i) {
@@ -480,6 +483,13 @@ private:
     delayMicroseconds(5);
     digitalWrite(sda_, HIGH);
     delayMicroseconds(5);
+  }
+
+  void softRecover() {
+    consecutiveFails_ = 0;
+
+    Wire.end();
+    clearI2cBus();
 
     Wire.begin(sda_, scl_, 100000UL);
     Wire.setTimeOut(kI2cTimeoutMs);
