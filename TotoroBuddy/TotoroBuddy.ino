@@ -101,7 +101,7 @@ static void printInfoLine() {
   motionEngine.getSnapshot(ms);
   Serial.printf(
       "INFO fps=%.1f drawMs=%lu freeHeap=%lu display=%dx%d rot=%u inv=%d spi=%.1fMHz "
-      "sprites=%u bytes=%lu imu=%s addr=0x%02X who=0x%02X vol=%d%% mute=%d scene=%s "
+      "frames=%u bytes=%lu imu=%s addr=0x%02X who=0x%02X vol=%d%% mute=%d scene=%s "
       "big=%u chu=%u chibi=%u\n",
       smoothedFps,
       (unsigned long)lastFrameDrawMs,
@@ -131,7 +131,7 @@ static void printImuLine() {
   motionEngine.getLastRaw(raw);
   Serial.printf(
       "IMU online=%d addr=0x%02X who=0x%02X err=%lu "
-      "a=(%.3f,%.3f,%.3f)g |a|=%.3fg g=(%.1f,%.1f,%.1f)dps "
+      "ax=%.3f ay=%.3f az=%.3f |a|=%.3fg gx=%.1f gy=%.1f gz=%.1f "
       "pitch=%.1f roll=%.1f tilt=(%.2f,%.2f) energy=%.2f temp=%.1fC "
       "upside=%d gesture=%s\n",
       motionEngine.imuOnline() ? 1 : 0,
@@ -329,7 +329,8 @@ static void pollBootButton(uint32_t nowMs) {
 
 static void applyDirectorFx(const DirectorOutputs &out, const MotionState &ms, float dtSec) {
   for (uint8_t i = 0; i < out.sfxCount; ++i) {
-    audioMixer.play(out.sfxQueue[i], 1.0f);
+    const float pitch = (out.sfxPitch[i] > 0.1f) ? out.sfxPitch[i] : 1.0f;
+    audioMixer.play(out.sfxQueue[i], 1.0f, pitch);
   }
 
   sceneBg.setMood(out.weather);
@@ -392,6 +393,8 @@ static void applyDirectorFx(const DirectorOutputs &out, const MotionState &ms, f
     hud.setBadge(HudOverlay::badgeForScene(out.activeScene));
   }
   hud.setTilt(ms.tilt_x_norm, ms.tilt_y_norm);
+  hud.setShakeEnergy(ms.shake_energy);
+  hud.setAudioActive(audioMixer.isPlaying(), audioMixer.peakLevel());
   hud.setFps(smoothedFps);
   hud.update(dtSec);
 }
@@ -419,6 +422,7 @@ void setup() {
 
   buildSpriteCatalog();
   display.begin(TFT_SPI_HZ);
+  compositor.beginAsyncPipeline();
 
   const bool imuOk = motionEngine.begin();
   Serial.printf("MPU-6050 init: %s (addr=0x%02X who=0x%02X)\n",
@@ -448,8 +452,9 @@ void setup() {
 void loop() {
   const uint32_t nowUs = micros();
   const uint32_t nowMs = millis();
-  float dtSec = (float)(nowUs - lastLoopUs) * 1e-6f;
+  const float rawDtSec = (float)(nowUs - lastLoopUs) * 1e-6f;
   lastLoopUs = nowUs;
+  float dtSec = rawDtSec;
   if (dtSec < 0.001f) dtSec = 0.001f;
   if (dtSec > 0.08f) dtSec = 0.08f;
 
@@ -493,7 +498,7 @@ void loop() {
   compositor.presentFrame(display, sceneBg, particles, hud, actors, CHAR_COUNT, &catalog);
   lastFrameDrawMs = millis() - t0;
 
-  const float instFps = (dtSec > 0.0005f) ? (1.0f / dtSec) : 30.0f;
+  const float instFps = (rawDtSec > 0.001f) ? (1.0f / rawDtSec) : 30.0f;
   smoothedFps = smoothedFps * 0.85f + instFps * 0.15f;
   frameCounter++;
 }
