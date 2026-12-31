@@ -12,6 +12,7 @@
 #include "axis_orientations.h"
 #include "motion_metrics.h"
 
+#include <atomic>
 #include <stdint.h>
 
 #ifdef ARDUINO
@@ -71,6 +72,7 @@ public:
     snapshot_.grav_z = 1.0f;
     snapshot_.total_accel_g = 1.0f;
     snapshot_.imu_online = driver_.isOnline();
+    imuOnlineCache_.store(snapshot_.imu_online, std::memory_order_relaxed);
     lastTickMs_ = nowMs();
     unlock();
 
@@ -161,7 +163,7 @@ public:
   ImuFilter &filter() { return filter_; }
   GestureDetector &detector() { return detector_; }
 
-  bool imuOnline() const { return driver_.isOnline(); }
+  bool imuOnline() const { return imuOnlineCache_.load(std::memory_order_relaxed); }
   bool taskRunning() const { return taskRunning_; }
 
   void setAxisMap(int8_t xFrom, int8_t yFrom, int8_t zFrom) {
@@ -346,7 +348,9 @@ private:
     }
     filter_.update(raw, dt);
     MotionState filtered = filter_.state();
-    filtered.imu_online = driver_.isOnline() && raw.valid;
+    const bool imuOnlineNow = driver_.isOnline();
+    imuOnlineCache_.store(imuOnlineNow, std::memory_order_relaxed);
+    filtered.imu_online = imuOnlineNow && raw.valid;
     detector_.update(filtered, dt, now);
     detector_.applyTo(filtered);
     if (syntheticPending_) {
@@ -404,6 +408,7 @@ private:
   int8_t pendingAxisX_;
   int8_t pendingAxisY_;
   int8_t pendingAxisZ_;
+  std::atomic<bool> imuOnlineCache_{false};
 #ifndef ARDUINO
   uint32_t hostMs_;
 #endif
