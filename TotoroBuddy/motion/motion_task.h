@@ -8,6 +8,9 @@
 #include "mpu6050_driver.h"
 #include "imu_filter.h"
 #include "gesture_detector.h"
+#include "motion_profiles.h"
+#include "axis_orientations.h"
+#include "motion_metrics.h"
 
 #include <stdint.h>
 
@@ -33,7 +36,8 @@ public:
         syntheticPending_(false),
         syntheticGesture_(GESTURE_NONE),
         syntheticIntensity_(0.0f),
-        lastTickMs_(0)
+        lastTickMs_(0),
+        mountPreset_(MOUNT_FLAT)
 #ifndef ARDUINO
         ,
         hostMs_(0)
@@ -154,7 +158,57 @@ public:
     driver_.remapAxes(swapXY, invertX, invertY, invertZ);
   }
 
+  void setSensitivity(SensitivityPreset p) {
+    lock();
+    detector_.setSensitivity(p);
+    unlock();
+  }
+
+  SensitivityPreset sensitivity() const { return detector_.sensitivity(); }
+
+  void setMountPreset(MountPreset m) {
+    const MountPreset clamped = clampMount(m);
+    const AxisTransform xf = transformForMount(clamped);
+    lock();
+    mountPreset_ = clamped;
+    applyMountTransform(xf);
+    unlock();
+  }
+
+  MountPreset mountPreset() const { return mountPreset_; }
+
+  void getMetrics(MotionMetrics &out) {
+    lock();
+    out = metrics_;
+    unlock();
+  }
+
+  void resetMetrics() {
+    lock();
+    metrics_.reset();
+    unlock();
+  }
+
 private:
+  void applyMountTransform(const AxisTransform &t) {
+    int8_t xFrom = 1;
+    int8_t yFrom = 2;
+    int8_t zFrom = 3;
+    if (t.swapXY) {
+      const int8_t tmp = xFrom;
+      xFrom = yFrom;
+      yFrom = tmp;
+    }
+    if (t.swapYZ) {
+      const int8_t tmp = yFrom;
+      yFrom = zFrom;
+      zFrom = tmp;
+    }
+    xFrom = static_cast<int8_t>(xFrom * t.sx);
+    yFrom = static_cast<int8_t>(yFrom * t.sy);
+    zFrom = static_cast<int8_t>(zFrom * t.sz);
+    driver_.setAxisMap(xFrom, yFrom, zFrom);
+  }
   static uint32_t nowMs() {
 #ifdef ARDUINO
     return millis();
@@ -208,6 +262,7 @@ private:
       syntheticPending_ = false;
     }
     snapshot_ = filtered;
+    metrics_.update(snapshot_, dt);
     unlock();
   }
 
@@ -248,6 +303,8 @@ private:
   MotionGesture syntheticGesture_;
   float syntheticIntensity_;
   uint32_t lastTickMs_;
+  MountPreset mountPreset_;
+  MotionMetrics metrics_;
 #ifndef ARDUINO
   uint32_t hostMs_;
 #endif
