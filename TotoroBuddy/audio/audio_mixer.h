@@ -118,13 +118,23 @@ public:
     return begun_;
   }
 
-  void startTask() {
+  bool startTask() {
 #ifdef ARDUINO
-    if (task_ != nullptr) return;
+    if (task_ != nullptr) return true;
     if (!begun_) {
-      if (!begin(volPct_.load(std::memory_order_relaxed))) return;
+      if (!begin(volPct_.load(std::memory_order_relaxed))) return false;
     }
-    xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 6144, this, 2, &task_, 0);
+    return xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 6144, this, 2, &task_, 0) == pdPASS;
+#else
+    return false;
+#endif
+  }
+
+  uint32_t stackHighWaterBytes() const {
+#ifdef ARDUINO
+    return task_ ? (uint32_t)uxTaskGetStackHighWaterMark(task_) * sizeof(StackType_t) : 0u;
+#else
+    return 0u;
 #endif
   }
 
