@@ -327,5 +327,7 @@ Use these CLI names with `sfx <name>` if you want to hear a cue without moving t
 1. Run `imu` — `online=1`, `|a|` near `1.00g`, `who=0x70` or `0x68`.
 2. Run `cal` and hold still.
 3. Watch `imu stream 1` while you tilt: `tilt=(x,y)` should swing past ±0.38.
-4. If axes are swapped after a breadboard rotate: `axis 1 1 1 swap`.
-5. Inject the gesture from Serial to confirm the visual/SFX path independently of the IMU.
+4. For ultra-snappy shake/tap response, run `sens hyper` (and `save` to persist to NVS).
+5. If your breadboard/enclosure is rotated, run `mount rot90` / `mount rot180` / `mount vfront` (or `axis 1 1 1 swap`) then `save`.
+6. Run `python TotoroBuddy\tools\sound_test_cli.py --port COM5 --sweep` to verify all loudspeaker voices independently.
+7. Inject any gesture from Serial (`gesture hard`, `scene dance`) to confirm the visual/SFX path independently of the IMU.
