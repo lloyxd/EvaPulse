@@ -26,6 +26,7 @@
 #include "gfx/scene_bg.h"
 #include "gfx/particles.h"
 #include "gfx/ground_props.h"
+#include "gfx/soot_sprites.h"
 #include "gfx/emotion_bubbles.h"
 #include "gfx/transition_fx.h"
 #include "gfx/day_cycle.h"
@@ -46,6 +47,7 @@ static InteractionDirector director;
 static SceneBackground sceneBg;
 static ParticleSystem particles;
 static GroundProps groundProps;
+static SootSprites sootSprites;
 static EmotionBubbles emotionBubbles;
 static TransitionFx transitionFx;
 static DayCycle dayCycle;
@@ -514,6 +516,12 @@ static void applyDirectorFx(const DirectorOutputs &out, const MotionState &ms,
   transitionFx.update(dtSec, ms, out.activeScene);
 
   groundProps.update(dtSec, ms.tilt_x_norm, out.activeScene, actors);
+  if (out.screenShakeMag > 0.25f || out.acornBurst ||
+      ms.gesture == GESTURE_TAP || ms.gesture == GESTURE_DOUBLE_TAP ||
+      ms.gesture == GESTURE_SHAKE_MILD || ms.gesture == GESTURE_SHAKE_HARD) {
+    sootSprites.scatter(0.65f + ms.shake_energy * 0.6f, ms.tilt_x_norm, fxRng);
+  }
+  sootSprites.update(dtSec, ms.tilt_x_norm, ms.upside_down, fxRng);
 
   const ActorRenderState &big = actors[CHAR_BIG];
   const ActorRenderState &chu = actors[CHAR_CHU];
@@ -568,6 +576,7 @@ static void applyDirectorFx(const DirectorOutputs &out, const MotionState &ms,
   hud.setTilt(ms.tilt_x_norm, ms.tilt_y_norm);
   hud.setShakeEnergy(ms.shake_energy);
   hud.setAudioActive(audioMixer.isPlaying(), audioMixer.peakLevel());
+  hud.setDemoActive(demoSeq.isActive());
   hud.setFps(smoothedFps);
   hud.update(dtSec);
 }
@@ -603,6 +612,7 @@ void setup() {
   display.setRotation(savedCfg.rotation);
   display.setInvert(savedCfg.invert != 0);
   compositor.attachWorldLayers(&groundProps, &emotionBubbles, &transitionFx);
+  compositor.attachSootSprites(&sootSprites);
   compositor.setDirtySkipping(true);
   compositor.beginAsyncPipeline();
 
@@ -615,8 +625,11 @@ void setup() {
                 (unsigned)motionEngine.driver().whoAmI());
 
   const bool audioOk = audioMixer.begin((int)savedCfg.volPct);
-  Serial.printf("MAX98357A init: %s\n", audioOk ? "OK" : "FAILED");
-  audioMixer.startTask();
+  const bool audioTaskOk = audioMixer.startTask();
+  Serial.printf("MAX98357A init: %s (task=%s stackHW=%lu B)\n",
+                audioOk ? "OK" : "FAILED",
+                audioTaskOk ? "OK" : "FAIL",
+                (unsigned long)audioMixer.stackHighWaterBytes());
 
   director.init(sprites_chars, sprites_anims, (uint64_t)esp_random() ^ 0x544F544F524FULL);
   hud.setEnabled(savedCfg.hudEnabled != 0);
