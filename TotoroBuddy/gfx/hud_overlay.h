@@ -28,7 +28,8 @@ public:
         highlight_(0.0f),
         audioActive_(false),
         audioLevel_(0.0f),
-        shakeEnergy_(0.0f) {
+        shakeEnergy_(0.0f),
+        demoActive_(false) {
     badge_[0] = '\0';
     setBadge("IDLE");
   }
@@ -36,6 +37,9 @@ public:
   void setEnabled(bool on) { enabled_ = on; }
   bool enabled() const { return enabled_; }
   void toggle() { enabled_ = !enabled_; }
+
+  void setDemoActive(bool active) { demoActive_ = active; }
+  bool demoActive() const { return demoActive_; }
 
   void setBadge(const char *text) {
     if (!text) text = "";
@@ -103,6 +107,7 @@ public:
                      int16_t stripW) const {
     if (!enabled_ || !stripBuf || stripH <= 0 || stripW <= 0) return;
     drawBadgePill(stripBuf, stripY, stripH, stripW);
+    if (demoActive_) drawDemoTag(stripBuf, stripY, stripH, stripW);
     drawTiltBubble(stripBuf, stripY, stripH, stripW);
     drawFps(stripBuf, stripY, stripH, stripW);
     if (volumeHold_ > 0.0f) drawVolumeBar(stripBuf, stripY, stripH, stripW);
@@ -143,6 +148,7 @@ private:
   bool audioActive_;
   float audioLevel_;
   float shakeEnergy_;
+  bool demoActive_;
   char badge_[16];
 
   static const uint8_t *glyph(char ch) {
@@ -314,6 +320,25 @@ private:
              (int16_t)(h - 2), fill);
     drawText(stripBuf, stripY, stripH, stripW, (int16_t)(x + padX),
              (int16_t)(y + padY), label, ink);
+  }
+
+  void drawDemoTag(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
+                   int16_t stripW) const {
+    const char *label = badge_[0] ? badge_ : "IDLE";
+    const int tw = textWidth(label);
+    const int16_t padX = 4;
+    const int16_t x = (int16_t)(4 + tw + padX * 2 + 4);
+    const int16_t y = 4;
+    const int16_t w = (int16_t)(textWidth("DEMO") + 6);
+    const int16_t h = 13;
+    const uint16_t fill = rgb565BE(10, 28, 36);
+    const uint16_t ink = rgb565BE(64, 236, 255);
+    fillRect(stripBuf, stripY, stripH, stripW, (int16_t)(x + 1), y,
+             (int16_t)(w - 2), h, fill);
+    fillRect(stripBuf, stripY, stripH, stripW, x, (int16_t)(y + 1), w,
+             (int16_t)(h - 2), fill);
+    drawText(stripBuf, stripY, stripH, stripW, (int16_t)(x + 3),
+             (int16_t)(y + 3), "DEMO", ink);
   }
 
   void drawTiltBubble(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
