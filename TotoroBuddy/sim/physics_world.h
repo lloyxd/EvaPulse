@@ -281,6 +281,22 @@ private:
     // Direct linear-acceleration coupling so flicks/shakes jolt in real time.
     ax += motion.lin_ax * 620.0f * massScale;
     ay += motion.lin_ay * 620.0f * massScale;
+    ay += motion.lin_az * 480.0f * massScale;
+
+    // Vertical shake bumps characters up into tactile mini-hops.
+    const float vertJolt =
+        std::fabs(motion.lin_ay) + 0.88f * std::fabs(motion.lin_az);
+    if (!upside && !freefall && vertJolt > 0.10f) {
+      const float hop =
+          clampf(42.0f + vertJolt * 118.0f, 34.0f, 98.0f) * (0.68f + 0.32f * massScale);
+      if (b.grounded || b.vy > -28.0f) {
+        b.vy -= hop;
+        b.grounded = false;
+        punchSquash(b, -0.07f, 0.11f);
+      } else {
+        ay -= hop * 2.4f;
+      }
+    }
 
     if (b.walkDrive && b.grounded && !upside && !freefall) {
       const float err = b.walkTargetVx - b.vx;
@@ -316,8 +332,7 @@ private:
     if (b.x < minX) {
       b.x = minX;
       if (b.vx < 0.0f) {
-        b.vx = -b.vx * b.restitution;
-        punchSquash(b, -0.18f, 0.14f);
+        applyWallBounce(b, -b.vx);
         events.wallHit[id] = true;
         events.wallHitX[id] = b.x;
         events.wallHitY[id] = b.y;
@@ -326,8 +341,7 @@ private:
     } else if (b.x > maxX) {
       b.x = maxX;
       if (b.vx > 0.0f) {
-        b.vx = -b.vx * b.restitution;
-        punchSquash(b, -0.18f, 0.14f);
+        applyWallBounce(b, b.vx);
         events.wallHit[id] = true;
         events.wallHitX[id] = b.x;
         events.wallHitY[id] = b.y;
@@ -443,6 +457,18 @@ private:
     if (bumpCooldown_ <= 0.0f) {
       events.buddyBumpEvent = true;
       bumpCooldown_ = 0.42f;
+    }
+  }
+
+  static void applyWallBounce(PhysicsBody &b, float impactSpeed) {
+    b.vx = -b.vx * b.restitution;
+    const float squashAmt = clampf(0.16f + impactSpeed / 520.0f, 0.18f, 0.34f);
+    punchSquash(b, -squashAmt, squashAmt * 0.82f);
+    if (impactSpeed > 48.0f) {
+      const float hop = clampf(impactSpeed * 0.24f, 26.0f, 92.0f);
+      b.vy -= hop;
+      b.grounded = false;
+      punchSquash(b, -0.06f, 0.10f);
     }
   }
 
