@@ -21,6 +21,13 @@
 
 namespace totoro {
 
+#ifndef TOTORO_SANITIZE_FINITE_DEFINED
+#define TOTORO_SANITIZE_FINITE_DEFINED
+inline float sanitizeFinite(float v, float fallback = 0.0f) {
+  return std::isfinite(v) ? v : fallback;
+}
+#endif
+
 struct DirectorOutputs {
   SfxId sfxQueue[4];
   uint8_t sfxCount;
@@ -97,50 +104,60 @@ public:
   }
 
   void tick(float dtSec, const MotionState &motion, DirectorOutputs &out) {
-    float dt = dtSec;
+    float dt = sanitizeFinite(dtSec, 0.0f);
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.05f) dt = 0.05f;
 
+    MotionState safe = motion;
+    safe.tilt_x_norm = sanitizeFinite(motion.tilt_x_norm);
+    safe.tilt_y_norm = sanitizeFinite(motion.tilt_y_norm);
+    safe.lin_ax = sanitizeFinite(motion.lin_ax);
+    safe.lin_ay = sanitizeFinite(motion.lin_ay);
+    safe.lin_az = sanitizeFinite(motion.lin_az);
+    safe.total_accel_g = sanitizeFinite(motion.total_accel_g, 1.0f);
+    safe.shake_energy = sanitizeFinite(motion.shake_energy);
+    safe.gesture_intensity = sanitizeFinite(motion.gesture_intensity, 0.75f);
+
     friendship_.update(dt);
     clearOutputs(out);
-    sceneTime_ += dt;
-    idleTime_ += dt;
+    sceneTime_ = sanitizeFinite(sceneTime_ + dt);
+    idleTime_ = sanitizeFinite(idleTime_ + dt);
     if (scene_ == SCENE_FREE_ROAM || scene_ == SCENE_BELLY_BOUNCE) {
-      autoSceneTimer_ += dt;
+      autoSceneTimer_ = sanitizeFinite(autoSceneTimer_ + dt);
     } else if (scene_ != SCENE_COZY_NAP && scene_ != SCENE_EARTHQUAKE &&
                scene_ != SCENE_UPSIDE_DOWN_FLOAT && scene_ != SCENE_FREEFALL_ZERO_G) {
       // Keep the autonomous clock alive through short incidental scenes so a
       // bounce loop cannot starve the 120 s choreography cycle.
-      autoSceneTimer_ += dt * 0.35f;
+      autoSceneTimer_ = sanitizeFinite(autoSceneTimer_ + dt * 0.35f);
     }
     if (shakeComboWindow_ > 0.0f) {
-      shakeComboWindow_ -= dt;
+      shakeComboWindow_ = sanitizeFinite(shakeComboWindow_ - dt);
       if (shakeComboWindow_ <= 0.0f) {
         shakeComboWindow_ = 0.0f;
         shakeCombo_ = 0;
       }
     }
-    if (bannerHold_ > 0.0f) bannerHold_ -= dt;
+    if (bannerHold_ > 0.0f) bannerHold_ = sanitizeFinite(bannerHold_ - dt);
     drainPending(out);
     sfxPitchHint_ = 1.0f;
 
     const bool newGesture =
-        motion.gesture != GESTURE_NONE && motion.gesture_seq != lastGestureSeq_;
+        safe.gesture != GESTURE_NONE && safe.gesture_seq != lastGestureSeq_;
     if (newGesture) {
-      lastGestureSeq_ = motion.gesture_seq;
+      lastGestureSeq_ = safe.gesture_seq;
       idleTime_ = 0.0f;
       autoSceneTimer_ = 0.0f;
-      handleGesture(motion.gesture, motion.gesture_intensity, out);
-    } else if (motion.gesture == GESTURE_NONE) {
-      lastGestureSeq_ = motion.gesture_seq;
+      handleGesture(safe.gesture, safe.gesture_intensity, out);
+    } else if (safe.gesture == GESTURE_NONE) {
+      lastGestureSeq_ = safe.gesture_seq;
     }
 
-    applyContinuousMotion(motion);
+    applyContinuousMotion(safe);
     updateTapWave(dt, out);
-    updateSceneBrain(dt, motion, out);
+    updateSceneBrain(dt, safe, out);
 
     PhysicsEvents events{};
-    world_.step(dt, motion, events);
+    world_.step(dt, safe, events);
     handlePhysicsEvents(events, out);
 
     for (int i = 0; i < CHAR_COUNT; ++i) {
@@ -148,7 +165,7 @@ public:
     }
     recoverFinishedAnims();
     rebuildRender(world_.timeSec());
-    fillPersistentOutputs(motion, out);
+    fillPersistentOutputs(safe, out);
   }
 
   void triggerScene(TrioScene s) {
@@ -159,7 +176,7 @@ public:
   void triggerGesture(MotionGesture g, float intensity) {
     DirectorOutputs scratch{};
     clearOutputs(scratch);
-    handleGesture(g, intensity, scratch);
+    handleGesture(g, sanitizeFinite(intensity, 0.75f), scratch);
     stashPending(scratch);
   }
 
@@ -215,6 +232,7 @@ private:
   }
 
   static float clampf(float v, float lo, float hi) {
+    v = sanitizeFinite(v, lo);
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
@@ -222,7 +240,9 @@ private:
 
   float pitchFromIntensity(float mag, float waveBias) const {
     const float comboLift = 0.08f * static_cast<float>(shakeCombo_);
-    return clampf(0.92f + 0.16f * mag + comboLift + waveBias, 0.82f, 1.48f);
+    return clampf(0.92f + 0.16f * sanitizeFinite(mag, 0.75f) + comboLift +
+                      sanitizeFinite(waveBias),
+                  0.82f, 1.48f);
   }
 
   void pushSfx(DirectorOutputs &out, SfxId id, float pitch = -1.0f) {
@@ -231,7 +251,7 @@ private:
     for (uint8_t i = 0; i < out.sfxCount; ++i) {
       if (out.sfxQueue[i] == id) return;
     }
-    const float p = (pitch > 0.0f) ? pitch : sfxPitchHint_;
+    const float p = (pitch > 0.0f) ? sanitizeFinite(pitch, sfxPitchHint_) : sfxPitchHint_;
     out.sfxQueue[out.sfxCount] = id;
     out.sfxPitch[out.sfxCount] = clampf(p, 0.82f, 1.48f);
     ++out.sfxCount;
@@ -260,6 +280,7 @@ private:
   }
 
   static void cueWind(DirectorOutputs &out, float amount) {
+    amount = sanitizeFinite(amount);
     if (amount < 0.0f) amount = 0.0f;
     if (amount > 1.0f) amount = 1.0f;
     if (amount > out.windFx) out.windFx = amount;
@@ -373,7 +394,7 @@ private:
   }
 
   void handleGesture(MotionGesture g, float intensity, DirectorOutputs &out) {
-    float mag = intensity;
+    float mag = sanitizeFinite(intensity, 0.75f);
     if (mag < 0.2f) mag = 0.2f;
     if (mag > 1.0f) mag = 1.0f;
 
@@ -1052,7 +1073,7 @@ private:
       pendingCurious_ = -1;
     }
 
-    float wind = std::fabs(motion.tilt_x_norm);
+    float wind = std::fabs(sanitizeFinite(motion.tilt_x_norm));
     if (wind < 0.12f) wind = 0.0f;
     if (scene_ == SCENE_EARTHQUAKE && wind < 1.0f) wind = 1.0f;
     if (scene_ == SCENE_SPIN_VORTEX && wind < 0.90f) wind = 0.90f;
