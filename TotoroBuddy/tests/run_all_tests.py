@@ -29,6 +29,7 @@ CPP_SUITES = (
     "test_prng_types.cpp",
     "test_motion_engine.cpp",
     "test_motion_profiles.cpp",
+    "test_mpu_guard.cpp",
     "test_audio_synth.cpp",
     "test_audio_fx.cpp",
     "test_physics_director.cpp",
