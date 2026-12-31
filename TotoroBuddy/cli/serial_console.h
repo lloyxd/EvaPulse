@@ -404,6 +404,48 @@ inline uint8_t tokenize(const char *line, char tokens[][kConsoleMaxTokenLen + 1]
 
 }  // namespace console_detail
 
+// Portable Serial/host line collector. Buffers up to kConsoleLineCap - 1 chars.
+// If a line exceeds capacity, overflowed_ is set and the truncated line is
+// discarded on '\n' instead of being dispatched.
+struct LineCollector {
+  char buf_[kConsoleLineCap];
+  uint8_t len_;
+  bool overflowed_;
+
+  LineCollector() { reset(); }
+
+  void reset() {
+    len_ = 0;
+    overflowed_ = false;
+    buf_[0] = '\0';
+  }
+
+  const char *line() const { return buf_; }
+  uint8_t length() const { return len_; }
+  bool overflowed() const { return overflowed_; }
+
+  // Feed one character. Returns true when '\n' completes (or discards) a line.
+  // After a true return, inspect overflowed() before using line(); then reset().
+  bool feed(char c) {
+    if (c == '\r') {
+      return false;
+    }
+    if (c == '\n') {
+      buf_[len_] = '\0';
+      return true;
+    }
+    if (overflowed_) {
+      return false;
+    }
+    if (len_ + 1 < kConsoleLineCap) {
+      buf_[len_++] = c;
+      return false;
+    }
+    overflowed_ = true;
+    return false;
+  }
+};
+
 // Parse one command line and invoke the matching callback.
 // Returns true when the line is empty or a recognized command with valid args.
 inline bool dispatchLine(const char *line, const ConsoleCallbacks &cb) {
@@ -626,9 +668,8 @@ inline bool dispatchLine(const char *line, const ConsoleCallbacks &cb) {
 // Non-blocking Serial line collector. Call `poll()` from `loop()`.
 class SerialConsole {
 public:
-  explicit SerialConsole(const ConsoleCallbacks &cb) : cb_(cb), len_(0) {
-    buf_[0] = '\0';
-  }
+  explicit SerialConsole(const ConsoleCallbacks &cb)
+      : cb_(cb), overflowed_(false) {}
 
   void begin(unsigned long baud = 115200) {
     Serial.begin(baud);
@@ -643,32 +684,27 @@ public:
       const int raw = Serial.read();
       if (raw < 0) break;
       const char c = (char)raw;
-      if (c == '\r') continue;
-      if (c == '\n') {
-        buf_[len_] = '\0';
-        if (len_ > 0) {
-          if (!dispatchLine(buf_, cb_)) {
-            Serial.print(F("ERR unknown or bad args: "));
-            Serial.println(buf_);
-          }
-        }
-        len_ = 0;
-        buf_[0] = '\0';
+      if (!collector_.feed(c)) {
         continue;
       }
-      if (len_ + 1 < kConsoleLineCap) {
-        buf_[len_++] = c;
-      } else {
-        // Overflow: drop the rest of this line.
-        len_ = kConsoleLineCap - 1;
+      overflowed_ = collector_.overflowed();
+      if (overflowed_) {
+        Serial.println(F("ERR line too long"));
+      } else if (collector_.length() > 0) {
+        if (!dispatchLine(collector_.line(), cb_)) {
+          Serial.print(F("ERR unknown or bad args: "));
+          Serial.println(collector_.line());
+        }
       }
+      collector_.reset();
+      overflowed_ = false;
     }
   }
 
 private:
   ConsoleCallbacks cb_;
-  char buf_[kConsoleLineCap];
-  uint8_t len_;
+  LineCollector collector_;
+  bool overflowed_;
 };
 
 #endif  // ARDUINO
