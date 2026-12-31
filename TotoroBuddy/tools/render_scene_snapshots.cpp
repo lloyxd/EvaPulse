@@ -265,6 +265,7 @@ class SceneRenderer {
   SceneBackground sceneBg_;
   ParticleSystem particles_;
   GroundProps groundProps_;
+  SootSprites sootSprites_;
   EmotionBubbles emotionBubbles_;
   TransitionFx transitionFx_;
   HudOverlay hud_;
@@ -280,6 +281,7 @@ class SceneRenderer {
     sceneBg_.setMood(WEATHER_SUNNY);
     particles_.clear();
     groundProps_.reset();
+    sootSprites_ = SootSprites();
     emotionBubbles_.clear();
     transitionFx_ = TransitionFx();
     hud_ = HudOverlay();
@@ -287,6 +289,7 @@ class SceneRenderer {
     hud_.setFps(30.0f);
     compositor_ = StripCompositor();
     compositor_.attachWorldLayers(&groundProps_, &emotionBubbles_, &transitionFx_);
+    compositor_.attachSootSprites(&sootSprites_);
     compositor_.setDirtySkipping(false);
     compositor_.invalidateAllStrips();
     lastOut_ = DirectorOutputs{};
@@ -323,6 +326,10 @@ class SceneRenderer {
         director_.renderState(CHAR_CHIBI),
     };
     groundProps_.update(dtSec, motion.tilt_x_norm, lastOut_.activeScene, actors);
+    if (lastOut_.screenShakeMag > 0.25f) {
+      sootSprites_.scatter(0.9f, motion.tilt_x_norm, fxRng_);
+    }
+    sootSprites_.update(dtSec, motion.tilt_x_norm, motion.upside_down, fxRng_);
 
     const ActorRenderState &big = actors[CHAR_BIG];
     const ActorRenderState &chu = actors[CHAR_CHU];
