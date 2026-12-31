@@ -100,6 +100,11 @@ static uint8_t bootSceneCycle = 0;
 static constexpr int kVolSteps[] = {25, 42, 62, 82, 15};
 static uint8_t bootVolIdx = 1;
 
+static void midFrameImuHook(void *) {
+  // Runs cleanly on Core 1 between SPI strips 7 and 8 while SPI MOSI/SCLK are idle.
+  motionEngine.pollQuiet();
+}
+
 static void buildSpriteCatalog() {
   catalog.rleBlob = sprites_rle_blob;
   catalog.rleBlobSize = SPRITES_TOTAL_BYTES;
@@ -600,16 +605,16 @@ void setup() {
   display.setInvert(savedCfg.invert != 0);
   compositor.attachWorldLayers(&groundProps, &emotionBubbles, &transitionFx);
   compositor.setDirtySkipping(true);
+  compositor.setMidFrameHook(midFrameImuHook, nullptr);
   compositor.beginAsyncPipeline();
 
   const bool imuOk = motionEngine.begin();
   motionEngine.setSensitivity((SensitivityPreset)savedCfg.sensPreset);
   motionEngine.setMountPreset((MountPreset)savedCfg.mountPreset);
-  Serial.printf("MPU-6050 init: %s (addr=0x%02X who=0x%02X)\n",
+  Serial.printf("MPU-6050 init: %s (addr=0x%02X who=0x%02X, SPI-quiet Core-1 polling)\n",
                 imuOk ? "ONLINE" : "OFFLINE",
                 (unsigned)motionEngine.driver().i2cAddress(),
                 (unsigned)motionEngine.driver().whoAmI());
-  motionEngine.startTask();
 
   const bool audioOk = audioMixer.begin((int)savedCfg.volPct);
   Serial.printf("MAX98357A init: %s\n", audioOk ? "OK" : "FAILED");
@@ -660,6 +665,9 @@ void loop() {
                     (unsigned)step.actCount, step.title);
     }
   }
+
+  // Inter-frame SPI-quiet MPU-6050 poll (zero GPIO 23 SPI -> GPIO 22 I2C crosstalk!)
+  motionEngine.pollQuiet();
 
   MotionState ms{};
   motionEngine.getSnapshot(ms);
