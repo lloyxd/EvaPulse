@@ -19,6 +19,7 @@ namespace totoro {
 struct DirectorOutputs {
   SfxId sfxQueue[4];
   uint8_t sfxCount;
+  float sfxPitch[4];
   bool leafBurst;
   bool rainActive;
   bool acornBurst;
@@ -53,11 +54,18 @@ public:
     weather_ = WEATHER_SUNNY;
     sceneTime_ = 0.0f;
     idleTime_ = 0.0f;
+    autoSceneTimer_ = 0.0f;
     bannerHold_ = 0.0f;
     bannerText_ = "";
     lastGestureSeq_ = 0;
     autoIndex_ = 0;
     spinThenDance_ = false;
+    shakeCombo_ = 0;
+    shakeComboWindow_ = 0.0f;
+    tapWaveTime_ = -1.0f;
+    tapChuPending_ = false;
+    tapChibiPending_ = false;
+    sfxPitchHint_ = 1.0f;
     pendingSfxCount_ = 0;
     pendingLeaf_ = false;
     pendingAcorn_ = false;
@@ -65,6 +73,7 @@ public:
     pendingNote_ = false;
     pendingPuff_ = -1;
     pendingShake_ = 0.0f;
+    for (int i = 0; i < 4; ++i) pendingSfxPitch_[i] = 1.0f;
     enterScene(SCENE_FREE_ROAM, false);
     rebuildRender(0.0f);
   }
@@ -77,20 +86,38 @@ public:
     clearOutputs(out);
     sceneTime_ += dt;
     idleTime_ += dt;
+    if (scene_ == SCENE_FREE_ROAM || scene_ == SCENE_BELLY_BOUNCE) {
+      autoSceneTimer_ += dt;
+    } else if (scene_ != SCENE_COZY_NAP && scene_ != SCENE_EARTHQUAKE &&
+               scene_ != SCENE_UPSIDE_DOWN_FLOAT && scene_ != SCENE_FREEFALL_ZERO_G) {
+      // Keep the autonomous clock alive through short incidental scenes so a
+      // bounce loop cannot starve the 120 s choreography cycle.
+      autoSceneTimer_ += dt * 0.35f;
+    }
+    if (shakeComboWindow_ > 0.0f) {
+      shakeComboWindow_ -= dt;
+      if (shakeComboWindow_ <= 0.0f) {
+        shakeComboWindow_ = 0.0f;
+        shakeCombo_ = 0;
+      }
+    }
     if (bannerHold_ > 0.0f) bannerHold_ -= dt;
     drainPending(out);
+    sfxPitchHint_ = 1.0f;
 
     const bool newGesture =
         motion.gesture != GESTURE_NONE && motion.gesture_seq != lastGestureSeq_;
     if (newGesture) {
       lastGestureSeq_ = motion.gesture_seq;
       idleTime_ = 0.0f;
+      autoSceneTimer_ = 0.0f;
       handleGesture(motion.gesture, motion.gesture_intensity, out);
     } else if (motion.gesture == GESTURE_NONE) {
       lastGestureSeq_ = motion.gesture_seq;
     }
 
     applyContinuousMotion(motion);
+    updateTapWave(dt, out);
     updateSceneBrain(dt, motion, out);
 
     PhysicsEvents events{};
@@ -144,7 +171,10 @@ private:
   static constexpr float kCenterX = 160.0f;
 
   static void clearOutputs(DirectorOutputs &out) {
-    for (int i = 0; i < 4; ++i) out.sfxQueue[i] = SFX_NONE;
+    for (int i = 0; i < 4; ++i) {
+      out.sfxQueue[i] = SFX_NONE;
+      out.sfxPitch[i] = 1.0f;
+    }
     out.sfxCount = 0;
     out.leafBurst = false;
     out.rainActive = false;
@@ -159,13 +189,27 @@ private:
     out.bannerText = "";
   }
 
-  void pushSfx(DirectorOutputs &out, SfxId id) {
+  static float clampf(float v, float lo, float hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+  }
+
+  float pitchFromIntensity(float mag, float waveBias) const {
+    const float comboLift = 0.08f * static_cast<float>(shakeCombo_);
+    return clampf(0.92f + 0.16f * mag + comboLift + waveBias, 0.82f, 1.48f);
+  }
+
+  void pushSfx(DirectorOutputs &out, SfxId id, float pitch = -1.0f) {
     if (id == SFX_NONE) return;
     if (out.sfxCount >= 4) return;
     for (uint8_t i = 0; i < out.sfxCount; ++i) {
       if (out.sfxQueue[i] == id) return;
     }
-    out.sfxQueue[out.sfxCount++] = id;
+    const float p = (pitch > 0.0f) ? pitch : sfxPitchHint_;
+    out.sfxQueue[out.sfxCount] = id;
+    out.sfxPitch[out.sfxCount] = clampf(p, 0.82f, 1.48f);
+    ++out.sfxCount;
   }
 
   void setBanner(const char *text, float holdSec) {
@@ -282,8 +326,12 @@ private:
     if (mag < 0.2f) mag = 0.2f;
     if (mag > 1.0f) mag = 1.0f;
 
+    sfxPitchHint_ = pitchFromIntensity(mag, 0.0f);
+
     switch (g) {
       case GESTURE_SHAKE_HARD:
+        shakeCombo_ = 0;
+        shakeComboWindow_ = 0.0f;
         enterScene(SCENE_EARTHQUAKE, true);
         world_.applyQuakeLaunch(mag, rng_);
         pushSfx(out, SFX_SHAKE_EARTHQUAKE);
@@ -295,6 +343,37 @@ private:
         break;
 
       case GESTURE_SHAKE_MILD:
+        if (shakeComboWindow_ > 0.0f) {
+          ++shakeCombo_;
+        } else {
+          shakeCombo_ = 1;
+        }
+        shakeComboWindow_ = 2.5f;
+        sfxPitchHint_ = pitchFromIntensity(mag, 0.04f * static_cast<float>(shakeCombo_));
+        if (shakeCombo_ >= 3) {
+          const bool vortex = rng_.chance(0.5f);
+          if (vortex) {
+            enterScene(SCENE_SPIN_VORTEX, true);
+            world_.applyImpulse(CHAR_BIG, rng_.rangeFloat(-90.0f, 90.0f), -70.0f * mag);
+            world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-140.0f, 140.0f), -110.0f * mag);
+            world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-170.0f, 170.0f), -130.0f * mag);
+            pushSfx(out, SFX_SPIN_TWIRL, sfxPitchHint_ + 0.08f);
+          } else {
+            enterScene(SCENE_EARTHQUAKE, true);
+            world_.applyQuakeLaunch(mag, rng_);
+            pushSfx(out, SFX_SHAKE_EARTHQUAKE, sfxPitchHint_ + 0.10f);
+            pushSfx(out, SFX_BIG_ROAR_LAUGH, sfxPitchHint_);
+          }
+          pushSfx(out, SFX_SHAKE_MILD, sfxPitchHint_ + 0.12f);
+          out.leafBurst = true;
+          out.acornBurst = true;
+          out.sparkleBurst = true;
+          out.screenShakeMag = 6.2f * mag;
+          shakeCombo_ = 0;
+          shakeComboWindow_ = 0.0f;
+          idleTime_ = 0.0f;
+          break;
+        }
         setAnim(CHAR_BIG, ANIM_REACT, true);
         setAnim(CHAR_CHU, ANIM_JUMP_PRIMARY, true);
         setAnim(CHAR_CHIBI, ANIM_JUMP_LEAF_DELAY, true);
@@ -302,22 +381,35 @@ private:
         world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-70.0f, 70.0f), -150.0f * mag);
         world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-90.0f, 90.0f), -170.0f * mag);
         pushSfx(out, SFX_SHAKE_MILD);
-        pushSfx(out, SFX_CHU_CHIRP);
+        pushSfx(out, SFX_CHU_CHIRP, sfxPitchHint_ + 0.05f);
         out.leafBurst = true;
+        if (shakeCombo_ >= 2) out.sparkleBurst = true;
         idleTime_ = 0.0f;
         break;
 
-      case GESTURE_TAP:
+      case GESTURE_TAP: {
+        const bool groundedWave = allGrounded();
         setAnim(CHAR_BIG, ANIM_JUMP_PRIMARY, true);
         setAnim(CHAR_CHU, ANIM_PLAY_B, true);
         setAnim(CHAR_CHIBI, ANIM_JUMP_PRIMARY, true);
         world_.applyImpulse(CHAR_BIG, 0.0f, -120.0f);
-        world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-30.0f, 30.0f), -150.0f);
-        world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-40.0f, 40.0f), -175.0f);
-        pushSfx(out, SFX_TAP_BOING);
+        if (groundedWave) {
+          tapWaveTime_ = 0.0f;
+          tapChuPending_ = true;
+          tapChibiPending_ = true;
+          tapWaveMag_ = mag;
+        } else {
+          world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-30.0f, 30.0f), -150.0f);
+          world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-40.0f, 40.0f), -175.0f);
+          tapWaveTime_ = -1.0f;
+          tapChuPending_ = false;
+          tapChibiPending_ = false;
+        }
+        pushSfx(out, SFX_TAP_BOING, pitchFromIntensity(mag, -0.04f));
         out.puffChar = CHAR_CHIBI;
         idleTime_ = 0.0f;
         break;
+      }
 
       case GESTURE_DOUBLE_TAP:
         enterScene(SCENE_PEEKABOO_CHAIN, true);
@@ -450,17 +542,26 @@ private:
       case SCENE_BELLY_BOUNCE:
         world_.setWalkDrive(CHAR_BIG, 0.0f);
         if (sceneTime_ > 2.1f) enterScene(SCENE_FREE_ROAM, false);
+        maybeStartAutonomous();
         break;
 
       case SCENE_UMBRELLA_RAIN: {
         weather_ = WEATHER_RAINY;
         out.rainActive = true;
         const float bigX = world_.body(CHAR_BIG).x;
+        const float chuSlot =
+            bigX - (world_.body(CHAR_BIG).halfW * 0.38f + world_.body(CHAR_CHU).halfW * 0.42f);
+        const float chibiSlot =
+            bigX + (world_.body(CHAR_BIG).halfW * 0.36f + world_.body(CHAR_CHIBI).halfW * 0.40f);
         world_.setWalkDrive(CHAR_BIG, (kCenterX - bigX) * 1.4f);
-        world_.setWalkDrive(CHAR_CHU, (bigX - 18.0f - world_.body(CHAR_CHU).x) * 2.2f);
-        world_.setWalkDrive(CHAR_CHIBI, (bigX + 16.0f - world_.body(CHAR_CHIBI).x) * 2.4f);
+        world_.setWalkDrive(CHAR_CHU, (chuSlot - world_.body(CHAR_CHU).x) * 2.8f);
+        world_.setWalkDrive(CHAR_CHIBI, (chibiSlot - world_.body(CHAR_CHIBI).x) * 3.0f);
         faceToward(CHAR_CHU, bigX);
         faceToward(CHAR_CHIBI, bigX);
+        const bool chuHuddled = std::fabs(world_.body(CHAR_CHU).x - chuSlot) < 10.0f;
+        const bool chibiHuddled = std::fabs(world_.body(CHAR_CHIBI).x - chibiSlot) < 10.0f;
+        setAnim(CHAR_CHU, chuHuddled ? ANIM_CURIOUS_INSPECT : ANIM_WALK);
+        setAnim(CHAR_CHIBI, chibiHuddled ? ANIM_PEEKABOO : ANIM_WALK);
         if (actors_[CHAR_BIG].currentState() == ANIM_PLAY_A &&
             actors_[CHAR_BIG].stateElapsedSec() > 1.1f) {
           setAnim(CHAR_BIG, ANIM_PLAY_B, true);
@@ -617,26 +718,21 @@ private:
   }
 
   void maybeStartAutonomous() {
-    if (idleTime_ < 5.5f) return;
+    if (autoSceneTimer_ < 5.5f) return;
+    autoSceneTimer_ = 0.0f;
     idleTime_ = 0.0f;
-    static const TrioScene kAuto[] = {SCENE_PARADE, SCENE_FREE_ROAM, SCENE_SEED_DANCE,
-                                      SCENE_UMBRELLA_RAIN, SCENE_BALL_PASS};
+    static const TrioScene kAuto[] = {SCENE_PARADE, SCENE_BALL_PASS, SCENE_UMBRELLA_RAIN,
+                                      SCENE_SEED_DANCE, SCENE_PEEKABOO_CHAIN};
     const int n = static_cast<int>(sizeof(kAuto) / sizeof(kAuto[0]));
+    const TrioScene next = kAuto[autoIndex_ % n];
     autoIndex_ = (autoIndex_ + 1) % n;
-    TrioScene next = kAuto[autoIndex_];
-    if (next == SCENE_FREE_ROAM) {
-      enterScene(SCENE_FREE_ROAM, false);
-      pickCuriousAnim(CHAR_BIG);
-      pickCuriousAnim(CHAR_CHU);
-      pickCuriousAnim(CHAR_CHIBI);
-    } else {
-      enterScene(next, true);
-    }
+    enterScene(next, true);
   }
 
   void handlePhysicsEvents(const PhysicsEvents &events, DirectorOutputs &out) {
     if (events.bellyBounceEvent) {
-      enterScene(SCENE_BELLY_BOUNCE, true);
+      const bool alreadyBouncing = (scene_ == SCENE_BELLY_BOUNCE);
+      if (!alreadyBouncing) enterScene(SCENE_BELLY_BOUNCE, true);
       const CharId small = events.bellyBounceSmall;
       setAnim(CHAR_BIG, ANIM_SPECIAL_A, true);
       setAnim(small, ANIM_JUMP_PRIMARY, true);
@@ -658,9 +754,12 @@ private:
     for (int i = 0; i < CHAR_COUNT; ++i) {
       if (events.landed[i] || events.floorHit[i]) {
         if (events.landed[i]) pushSfx(out, SFX_LAND_THUD);
-        if (actors_[i].currentState() == ANIM_FALL ||
-            actors_[i].currentState() == ANIM_JUMP_PRIMARY ||
-            actors_[i].currentState() == ANIM_WIND_FLOAT) {
+        const bool waitingTapHop =
+            (i == CHAR_CHU && tapChuPending_) || (i == CHAR_CHIBI && tapChibiPending_);
+        if (!waitingTapHop &&
+            (actors_[i].currentState() == ANIM_FALL ||
+             actors_[i].currentState() == ANIM_JUMP_PRIMARY ||
+             actors_[i].currentState() == ANIM_WIND_FLOAT)) {
           setAnim(static_cast<CharId>(i), ANIM_LAND, true);
         }
       }
@@ -688,6 +787,24 @@ private:
       } else {
         a.setState(ANIM_IDLE, true);
       }
+    }
+  }
+
+  void updateTapWave(float dt, DirectorOutputs &out) {
+    if (tapWaveTime_ < 0.0f) return;
+    tapWaveTime_ += dt;
+    if (tapChuPending_ && tapWaveTime_ >= 0.140f) {
+      setAnim(CHAR_CHU, ANIM_JUMP_PRIMARY, true);
+      world_.applyImpulse(CHAR_CHU, rng_.rangeFloat(-30.0f, 30.0f), -150.0f);
+      pushSfx(out, SFX_CHU_CHIRP, pitchFromIntensity(tapWaveMag_, 0.06f));
+      tapChuPending_ = false;
+    }
+    if (tapChibiPending_ && tapWaveTime_ >= 0.280f) {
+      setAnim(CHAR_CHIBI, ANIM_JUMP_PRIMARY, true);
+      world_.applyImpulse(CHAR_CHIBI, rng_.rangeFloat(-40.0f, 40.0f), -175.0f);
+      pushSfx(out, SFX_CHIBI_SQUEAK, pitchFromIntensity(tapWaveMag_, 0.12f));
+      tapChibiPending_ = false;
+      tapWaveTime_ = -1.0f;
     }
   }
 
@@ -720,7 +837,9 @@ private:
   void stashPending(const DirectorOutputs &src) {
     for (uint8_t i = 0; i < src.sfxCount; ++i) {
       if (pendingSfxCount_ >= 4) break;
-      pendingSfx_[pendingSfxCount_++] = src.sfxQueue[i];
+      pendingSfx_[pendingSfxCount_] = src.sfxQueue[i];
+      pendingSfxPitch_[pendingSfxCount_] = src.sfxPitch[i];
+      ++pendingSfxCount_;
     }
     pendingLeaf_ = pendingLeaf_ || src.leafBurst;
     pendingAcorn_ = pendingAcorn_ || src.acornBurst;
@@ -731,7 +850,9 @@ private:
   }
 
   void drainPending(DirectorOutputs &out) {
-    for (uint8_t i = 0; i < pendingSfxCount_; ++i) pushSfx(out, pendingSfx_[i]);
+    for (uint8_t i = 0; i < pendingSfxCount_; ++i) {
+      pushSfx(out, pendingSfx_[i], pendingSfxPitch_[i]);
+    }
     pendingSfxCount_ = 0;
     if (pendingLeaf_) out.leafBurst = true;
     if (pendingAcorn_) out.acornBurst = true;
@@ -771,9 +892,11 @@ private:
   WeatherMood weather_ = WEATHER_SUNNY;
   float sceneTime_ = 0.0f;
   float idleTime_ = 0.0f;
+  float autoSceneTimer_ = 0.0f;
   float bannerHold_ = 0.0f;
   const char *bannerText_ = "";
   SfxId pendingSfx_[4]{};
+  float pendingSfxPitch_[4]{1.0f, 1.0f, 1.0f, 1.0f};
   uint8_t pendingSfxCount_ = 0;
   bool pendingLeaf_ = false;
   bool pendingAcorn_ = false;
@@ -785,6 +908,13 @@ private:
   int autoIndex_ = 0;
   bool spinThenDance_ = false;
   bool forceLock_[CHAR_COUNT]{};
+  int shakeCombo_ = 0;
+  float shakeComboWindow_ = 0.0f;
+  float tapWaveTime_ = -1.0f;
+  float tapWaveMag_ = 0.8f;
+  bool tapChuPending_ = false;
+  bool tapChibiPending_ = false;
+  float sfxPitchHint_ = 1.0f;
 };
 
 }  // namespace totoro
