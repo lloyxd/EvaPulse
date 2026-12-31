@@ -204,7 +204,11 @@ static void cbCalibrate(void *) {
 }
 
 static void cbAxisMap(void *, int8_t sx, int8_t sy, int8_t sz, bool swapXY) {
-  motionEngine.setAxisMap(swapXY, sx < 0, sy < 0, sz < 0);
+  if (swapXY) {
+    motionEngine.setAxisMap(swapXY, sx < 0, sy < 0, sz < 0);
+  } else {
+    motionEngine.setAxisMap(sx, sy, sz);
+  }
   Serial.printf("OK axis sx=%d sy=%d sz=%d swapXY=%d\n", (int)sx, (int)sy, (int)sz, swapXY ? 1 : 0);
 }
 
@@ -699,7 +703,8 @@ void loop() {
   compositor.presentFrame(display, sceneBg, particles, hud, actors, CHAR_COUNT, &catalog);
   lastFrameDrawMs = millis() - t0;
 
-  const float instFps = (rawDtSec > 0.001f) ? (1.0f / rawDtSec) : 30.0f;
+  const float safeFpsDt = (rawDtSec >= 0.005f) ? rawDtSec : 0.005f;
+  const float instFps = 1.0f / safeFpsDt;
   smoothedFps = smoothedFps * 0.85f + instFps * 0.15f;
   frameCounter++;
 }
