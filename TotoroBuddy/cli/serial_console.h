@@ -8,6 +8,9 @@
 #pragma once
 
 #include "../app_types.h"
+#include "../audio/music_box.h"
+#include "../motion/axis_orientations.h"
+#include "../motion/motion_profiles.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -46,6 +49,16 @@ struct ConsoleCallbacks {
   void (*onHud)(void *ctx, bool enable);
   void (*onColorTest)(void *ctx);
   void (*onHelp)(void *ctx);
+  void (*onSensitivity)(void *ctx, SensitivityPreset preset);
+  void (*onMount)(void *ctx, MountPreset mount);
+  void (*onMelody)(void *ctx, MelodyId melody);
+  void (*onDemo)(void *ctx, bool enable);
+  void (*onEq)(void *ctx, bool enable);
+  void (*onDirty)(void *ctx, bool enable);
+  void (*onMetrics)(void *ctx);
+  void (*onBond)(void *ctx);
+  void (*onJsonMode)(void *ctx, bool enable);
+  void (*onSaveConfig)(void *ctx);
 };
 
 inline const char *consoleHelpText() {
@@ -60,7 +73,12 @@ inline const char *consoleHelpText() {
       "  scene <roam|parade|bounce|rain|quake|dance|peekaboo|ball|float|spin|zerog|nap>\n"
       "  char <big|chu|chibi> <0..24>\n"
       "  weather <sunny|breezy|rainy|twilight|night>\n"
-      "  spi <MHz> | rot <0..3> | inv <0|1> | hud <0|1> | test\n";
+      "  spi <MHz> | rot <0..3> | inv <0|1> | hud <0|1> | test\n"
+      "  sens <gentle|normal|hyper>\n"
+      "  mount <flat|rot90|rot180|rot270|vfront|vback>\n"
+      "  melody <boot|seed|rain|parade|celebrate|stop>\n"
+      "  demo <0|1> | eq <0|1> | dirty <0|1> | json <0|1>\n"
+      "  metrics | bond | save\n";
 }
 
 namespace console_detail {
@@ -267,6 +285,78 @@ inline bool parseCharName(const char *name, CharId &out) {
   return false;
 }
 
+inline bool parseSensitivityName(const char *name, SensitivityPreset &out) {
+  if (eq(name, "gentle")) {
+    out = SENS_GENTLE;
+    return true;
+  }
+  if (eq(name, "normal")) {
+    out = SENS_NORMAL;
+    return true;
+  }
+  if (eq(name, "hyper")) {
+    out = SENS_HYPER;
+    return true;
+  }
+  return false;
+}
+
+inline bool parseMountName(const char *name, MountPreset &out) {
+  if (eq(name, "flat")) {
+    out = MOUNT_FLAT;
+    return true;
+  }
+  if (eq(name, "rot90")) {
+    out = MOUNT_ROT90;
+    return true;
+  }
+  if (eq(name, "rot180")) {
+    out = MOUNT_ROT180;
+    return true;
+  }
+  if (eq(name, "rot270")) {
+    out = MOUNT_ROT270;
+    return true;
+  }
+  if (eq(name, "vfront")) {
+    out = MOUNT_VERTICAL_FRONT;
+    return true;
+  }
+  if (eq(name, "vback")) {
+    out = MOUNT_VERTICAL_BACK;
+    return true;
+  }
+  return false;
+}
+
+inline bool parseMelodyName(const char *name, MelodyId &out) {
+  if (eq(name, "boot")) {
+    out = MELODY_BOOT_MEADOW;
+    return true;
+  }
+  if (eq(name, "seed")) {
+    out = MELODY_SEED_RITUAL;
+    return true;
+  }
+  if (eq(name, "rain")) {
+    out = MELODY_RAIN_LULLABY;
+    return true;
+  }
+  if (eq(name, "parade")) {
+    out = MELODY_TRIO_PARADE;
+    return true;
+  }
+  if (eq(name, "celebrate")) {
+    out = MELODY_CELEBRATION;
+    return true;
+  }
+  if (eq(name, "stop")) {
+    out = MELODY_NONE;
+    return true;
+  }
+  return false;
+}
+
 inline bool parseWeatherName(const char *name, WeatherMood &out) {
   if (eq(name, "sunny") || eq(name, "sun")) {
     out = WEATHER_SUNNY;
@@ -455,6 +545,70 @@ inline bool dispatchLine(const char *line, const ConsoleCallbacks &cb) {
   if (eq(cmd, "test")) {
     if (n != 1) return false;
     if (cb.onColorTest) cb.onColorTest(cb.ctx);
+    return true;
+  }
+  if (eq(cmd, "sens")) {
+    if (n != 2) return false;
+    SensitivityPreset preset = SENS_NORMAL;
+    if (!parseSensitivityName(tokens[1], preset)) return false;
+    if (cb.onSensitivity) cb.onSensitivity(cb.ctx, preset);
+    return true;
+  }
+  if (eq(cmd, "mount")) {
+    if (n != 2) return false;
+    MountPreset mount = MOUNT_FLAT;
+    if (!parseMountName(tokens[1], mount)) return false;
+    if (cb.onMount) cb.onMount(cb.ctx, mount);
+    return true;
+  }
+  if (eq(cmd, "melody")) {
+    if (n != 2) return false;
+    MelodyId melody = MELODY_NONE;
+    if (!parseMelodyName(tokens[1], melody)) return false;
+    if (cb.onMelody) cb.onMelody(cb.ctx, melody);
+    return true;
+  }
+  if (eq(cmd, "demo")) {
+    if (n != 2) return false;
+    bool enable = false;
+    if (!parseBool01(tokens[1], enable)) return false;
+    if (cb.onDemo) cb.onDemo(cb.ctx, enable);
+    return true;
+  }
+  if (eq(cmd, "eq")) {
+    if (n != 2) return false;
+    bool enable = false;
+    if (!parseBool01(tokens[1], enable)) return false;
+    if (cb.onEq) cb.onEq(cb.ctx, enable);
+    return true;
+  }
+  if (eq(cmd, "dirty")) {
+    if (n != 2) return false;
+    bool enable = false;
+    if (!parseBool01(tokens[1], enable)) return false;
+    if (cb.onDirty) cb.onDirty(cb.ctx, enable);
+    return true;
+  }
+  if (eq(cmd, "metrics")) {
+    if (n != 1) return false;
+    if (cb.onMetrics) cb.onMetrics(cb.ctx);
+    return true;
+  }
+  if (eq(cmd, "bond")) {
+    if (n != 1) return false;
+    if (cb.onBond) cb.onBond(cb.ctx);
+    return true;
+  }
+  if (eq(cmd, "json")) {
+    if (n != 2) return false;
+    bool enable = false;
+    if (!parseBool01(tokens[1], enable)) return false;
+    if (cb.onJsonMode) cb.onJsonMode(cb.ctx, enable);
+    return true;
+  }
+  if (eq(cmd, "save")) {
+    if (n != 1) return false;
+    if (cb.onSaveConfig) cb.onSaveConfig(cb.ctx);
     return true;
   }
 
