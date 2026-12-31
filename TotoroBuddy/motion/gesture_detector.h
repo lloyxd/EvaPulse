@@ -45,6 +45,7 @@ public:
     freefallMs_ = 0;
     freefallLatched_ = false;
     lastFreefallMs_ = 0;
+    lastFreefallSampleMs_ = 0;
 
     wasUpsideDown_ = false;
     lastFlipMs_ = 0;
@@ -52,6 +53,7 @@ public:
     spinMs_ = 0;
     spinSign_ = 0;
     lastSpinMs_ = 0;
+    lastSpinSampleMs_ = 0;
 
     tiltLeftHeld_ = false;
     tiltRightHeld_ = false;
