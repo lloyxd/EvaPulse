@@ -192,10 +192,11 @@ SPI init runs at ≤ 8 MHz for command latching, then pixel streaming jumps to `
 
 ## 6. Motion path
 
-- I2C: `SDA=21`, `SCL=22`, **100 kHz**, address `0x68` (alt `0x69`).
-- Accepted `WHO_AM_I`: `0x68`, `0x69`, `0x70`–`0x73`, `0x98`.
-- Chip config: wake PLL X-gyro, `SMPLRT_DIV=9` (100 Hz), 44 Hz DLPF, ±1000 dps, ±8 g.
-- Complementary filter τ ≈ 40 ms; gestures fire from [`motion/gesture_detector.h`](../motion/gesture_detector.h).
+- I2C: `SDA=21`, `SCL=22`, **100 kHz**, address `0x68` (alt `0x69`), clean STOP `endTransmission(true)`.
+- Accepted `WHO_AM_I`: `0x68`, `0x69`, `0x70`–`0x73`, `0x98` (MPU-6050 and MPU-6500 clones).
+- Chip init: full `PWR_MGMT_1=0x80` device reset + `SIGNAL_PATH_RESET=0x07` + `PWR_MGMT_2=0x00` + `ACCEL_CONFIG` readback verify; 100 Hz DLPF (44 Hz BW), ±1000 dps, ±8 g.
+- Sampling: **Core 1 inter-frame SPI-quiet window** (`motionEngine.pollQuiet()`), keeping I2C off adjacent `GPIO 23` 27 MHz MOSI bursts (`err=0`, `28.4 FPS` with dirty-strip skipping).
+- Complementary filter τ ≈ 40 ms with NaN/Inf sanitization; gestures fire from [`motion/gesture_detector.h`](../motion/gesture_detector.h).
 
 See [`MOTION_SOUND_GUIDE.md`](MOTION_SOUND_GUIDE.md) for the physical playbook and [`HARDWARE_BRINGUP.md`](HARDWARE_BRINGUP.md) for the COM5 bring-up log.
 
