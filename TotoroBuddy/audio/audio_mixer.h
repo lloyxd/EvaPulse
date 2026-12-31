@@ -93,11 +93,11 @@ public:
     if (!begun_) {
       if (!begin(volPct_)) return;
     }
-    xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 4096, this, 3, &task_, 0);
+    xTaskCreatePinnedToCore(&AudioMixer::taskThunk, "totoro_audio", 4096, this, 2, &task_, 0);
 #endif
   }
 
-  bool play(SfxId id, float gain = 1.0f) {
+  bool play(SfxId id, float gain = 1.0f, float pitchScale = 1.0f) {
     if (id <= SFX_NONE || id >= SFX_COUNT) return false;
     const uint32_t now = audioNowMs();
     const uint32_t last = lastTriggerMs_[(int)id].load(std::memory_order_relaxed);
@@ -107,8 +107,12 @@ public:
     const uint32_t r = readIdx_.load(std::memory_order_acquire);
     if ((w - r) >= (uint32_t)kQueue) return false;
 
+    if (!(pitchScale > 0.0f) || pitchScale != pitchScale) pitchScale = 1.0f;
+    pitchScale = dspClamp(pitchScale, 0.65f, 1.55f);
+
     queue_[w % (uint32_t)kQueue].id = id;
     queue_[w % (uint32_t)kQueue].gain = gain;
+    queue_[w % (uint32_t)kQueue].pitchScale = pitchScale;
     writeIdx_.store(w + 1u, std::memory_order_release);
     lastTriggerMs_[(int)id].store(now, std::memory_order_relaxed);
     triggered_.fetch_add(1u, std::memory_order_relaxed);
@@ -130,6 +134,10 @@ public:
   }
 
   bool isMuted() const { return muted_; }
+
+  bool isPlaying() const {
+    return activeVoiceCount() > 0 && !muted_ && volPct_ > 0;
+  }
 
   void renderBlock(int16_t *interleavedStereo, size_t frameCount) {
     if (interleavedStereo == nullptr || frameCount == 0) return;
@@ -191,6 +199,7 @@ private:
   struct PlayCmd {
     SfxId id;
     float gain;
+    float pitchScale;
   };
 
   void drainPlayQueue() {
@@ -200,11 +209,11 @@ private:
       if (r == w) break;
       const PlayCmd cmd = queue_[r % (uint32_t)kQueue];
       readIdx_.store(r + 1u, std::memory_order_release);
-      startOnFreeVoice(cmd.id, cmd.gain);
+      startOnFreeVoice(cmd.id, cmd.gain, cmd.pitchScale);
     }
   }
 
-  void startOnFreeVoice(SfxId id, float gain) {
+  void startOnFreeVoice(SfxId id, float gain, float pitchScale) {
     int slot = -1;
     for (int i = 0; i < kVoices; ++i) {
       if (!voices_[i].active) {
@@ -227,7 +236,7 @@ private:
         }
       }
     }
-    startVoice(voices_[slot], id, gain, sampleHz_);
+    startVoice(voices_[slot], id, gain, sampleHz_, pitchScale);
     voiceAge_[slot] = 0;
   }
 
@@ -239,10 +248,22 @@ private:
 
   void taskLoop() {
     int16_t block[kBlockFrames * 2u];
+    uint32_t silentBlocks = 0;
     for (;;) {
       renderBlock(block, kBlockFrames);
-      if (!out_.writeStereoBlock(block, kBlockFrames)) {
+      const bool wrote = out_.writeStereoBlock(block, kBlockFrames);
+      const bool silent = peak_ <= 0.0f;
+      if (!wrote) {
+        silentBlocks = 0;
         vTaskDelay(1);
+      } else if (silent) {
+        ++silentBlocks;
+        if (silentBlocks >= 16u) {
+          silentBlocks = 0;
+          vTaskDelay(1);
+        }
+      } else {
+        silentBlocks = 0;
       }
     }
   }
