@@ -13,6 +13,13 @@
 
 namespace totoro {
 
+#ifndef TOTORO_SANITIZE_FINITE_DEFINED
+#define TOTORO_SANITIZE_FINITE_DEFINED
+inline float sanitizeFinite(float v, float fallback = 0.0f) {
+  return std::isfinite(v) ? v : fallback;
+}
+#endif
+
 struct PhysicsBody {
   float x;
   float y;
@@ -89,41 +96,59 @@ public:
 
   void step(float dtSec, const MotionState &motion, PhysicsEvents &eventsOut) {
     clearEvents(eventsOut);
-    float dt = dtSec;
+    float dt = sanitizeFinite(dtSec, 0.0f);
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.05f) dt = 0.05f;
-    if (dt <= 0.0f) return;
 
-    timeSec_ += dt;
-    if (bellyCooldown_ > 0.0f) bellyCooldown_ -= dt;
-    if (bumpCooldown_ > 0.0f) bumpCooldown_ -= dt;
+    MotionState safe = motion;
+    safe.tilt_x_norm = sanitizeFinite(motion.tilt_x_norm);
+    safe.tilt_y_norm = sanitizeFinite(motion.tilt_y_norm);
+    safe.lin_ax = sanitizeFinite(motion.lin_ax);
+    safe.lin_ay = sanitizeFinite(motion.lin_ay);
+    safe.lin_az = sanitizeFinite(motion.lin_az);
+    safe.total_accel_g = sanitizeFinite(motion.total_accel_g, 1.0f);
+    safe.shake_energy = sanitizeFinite(motion.shake_energy);
 
-    const bool freefall = motion.total_accel_g < kFreefallG;
-    const bool upside = motion.upside_down;
+    if (dt <= 0.0f) {
+      sanitizeAllBodies();
+      return;
+    }
+
+    timeSec_ = sanitizeFinite(timeSec_ + dt);
+    if (bellyCooldown_ > 0.0f) bellyCooldown_ = sanitizeFinite(bellyCooldown_ - dt);
+    if (bumpCooldown_ > 0.0f) bumpCooldown_ = sanitizeFinite(bumpCooldown_ - dt);
+
+    const bool freefall = safe.total_accel_g < kFreefallG;
+    const bool upside = safe.upside_down;
 
     for (int i = 0; i < CHAR_COUNT; ++i) {
-      integrateBody(bodies_[i], static_cast<CharId>(i), dt, motion, freefall, upside);
+      integrateBody(bodies_[i], static_cast<CharId>(i), dt, safe, freefall, upside);
     }
 
     for (int i = 0; i < CHAR_COUNT; ++i) {
       resolveWorldCollisions(bodies_[i], static_cast<CharId>(i), eventsOut);
       integrateSquash(bodies_[i], dt);
+      sanitizeBody(bodies_[i], static_cast<CharId>(i));
     }
 
     resolveCharacterCollisions(eventsOut);
+    sanitizeAllBodies();
   }
 
   void applyImpulse(CharId id, float dvx, float dvy) {
     if (!validId(id)) return;
     PhysicsBody &b = bodies_[id];
-    b.vx += dvx;
-    b.vy += dvy;
-    if (dvy < -8.0f || dvy > 8.0f) b.grounded = false;
+    const float safeDvx = sanitizeFinite(dvx);
+    const float safeDvy = sanitizeFinite(dvy);
+    b.vx += safeDvx;
+    b.vy += safeDvy;
+    if (safeDvy < -8.0f || safeDvy > 8.0f) b.grounded = false;
     punchSquash(b, 0.08f, -0.10f);
+    sanitizeBody(b, id);
   }
 
   void applyQuakeLaunch(float intensity, Rng &rng) {
-    float mag = intensity;
+    float mag = sanitizeFinite(intensity);
     if (mag < 0.15f) mag = 0.15f;
     if (mag > 1.0f) mag = 1.0f;
     for (int i = 0; i < CHAR_COUNT; ++i) {
@@ -133,13 +158,15 @@ public:
       b.vy += rng.rangeFloat(-340.0f, -190.0f) * mag * (0.65f + 0.35f * invMass);
       b.grounded = false;
       punchSquash(b, -0.16f, 0.22f);
+      sanitizeBody(b, static_cast<CharId>(i));
     }
   }
 
   void setWalkDrive(CharId id, float targetVx) {
     if (!validId(id)) return;
-    bodies_[id].walkTargetVx = targetVx;
-    bodies_[id].walkDrive = (targetVx > 1.0f || targetVx < -1.0f);
+    const float safeVx = sanitizeFinite(targetVx);
+    bodies_[id].walkTargetVx = safeVx;
+    bodies_[id].walkDrive = (safeVx > 1.0f || safeVx < -1.0f);
   }
 
   const PhysicsBody &body(CharId id) const {
@@ -158,9 +185,36 @@ private:
   static bool validId(CharId id) { return static_cast<uint8_t>(id) < CHAR_COUNT; }
 
   static float clampf(float v, float lo, float hi) {
+    v = sanitizeFinite(v, lo);
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
+  }
+
+  void sanitizeBody(PhysicsBody &b, CharId id) const {
+    b.x = sanitizeFinite(b.x, spawnX(id));
+    b.y = sanitizeFinite(b.y, GroundY);
+    b.vx = sanitizeFinite(b.vx);
+    b.vy = sanitizeFinite(b.vy);
+    b.squashX = sanitizeFinite(b.squashX, 1.0f);
+    b.squashY = sanitizeFinite(b.squashY, 1.0f);
+    b.squashVelX = sanitizeFinite(b.squashVelX);
+    b.squashVelY = sanitizeFinite(b.squashVelY);
+    b.walkTargetVx = sanitizeFinite(b.walkTargetVx);
+    b.halfW = sanitizeFinite(b.halfW, halfWidthOf(id));
+    b.bodyH = sanitizeFinite(b.bodyH, bodyHeightOf(id));
+    b.mass = sanitizeFinite(b.mass, massOf(id));
+    if (b.mass <= 0.0f) b.mass = massOf(id);
+    b.restitution = sanitizeFinite(b.restitution, restitutionOf(id));
+    clampToPlayfield(b);
+    b.squashX = clampf(b.squashX, 0.58f, 1.48f);
+    b.squashY = clampf(b.squashY, 0.54f, 1.52f);
+  }
+
+  void sanitizeAllBodies() {
+    for (int i = 0; i < CHAR_COUNT; ++i) {
+      sanitizeBody(bodies_[i], static_cast<CharId>(i));
+    }
   }
 
   static float massOf(CharId id) {
