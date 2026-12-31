@@ -73,6 +73,18 @@ inline int16_t gfxClampI16(int16_t v, int16_t lo, int16_t hi) {
   return v;
 }
 
+// Integer square root (floor). Used by the ellipse-shadow span walk.
+inline int32_t gfxIsqrt32(int32_t v) {
+  if (v <= 0) return 0;
+  int32_t x = v;
+  int32_t y = (x + 1) / 2;
+  while (y < x) {
+    x = y;
+    y = (x + v / x) / 2;
+  }
+  return x;
+}
+
 inline void plotStripPixel(uint16_t *stripBuf, int16_t stripY, int16_t stripH,
                            int16_t stripW, int16_t x, int16_t y, uint16_t colorBE) {
   if (!stripBuf) return;
@@ -121,6 +133,30 @@ inline void blitRleRowToStrip(uint16_t *stripBuf, int16_t stripY, int16_t stripH
       const uint8_t colorIdx = *row++;
       if (colorIdx != 0 && colorIdx < paletteLen) {
         const uint16_t color = paletteBE[colorIdx];
+        int n = count;
+        if (srcX + n > (int)bboxW) n = (int)bboxW - srcX;
+
+        // Opaque unclipped solid runs: tight pointer fill, no per-pixel tests.
+        if (n > 0 && alphaMode == 0) {
+          const int canon0 = (int)bboxX + srcX;
+          const int dest0 = facingLeft
+                                ? (int)originX + ((int)frameW - 1 - canon0)
+                                : (int)originX + canon0;
+          const int dest1 = facingLeft ? (dest0 - (n - 1)) : (dest0 + (n - 1));
+          const int lo = dest0 < dest1 ? dest0 : dest1;
+          const int hi = dest0 < dest1 ? dest1 : dest0;
+          if (lo >= 0 && hi < (int)stripW) {
+            uint16_t *dstPtr = rowOut + dest0;
+            if (!facingLeft) {
+              for (int i = 0; i < n; ++i) *dstPtr++ = color;
+            } else {
+              for (int i = 0; i < n; ++i) *dstPtr-- = color;
+            }
+            srcX += n;
+            continue;
+          }
+        }
+
         for (int i = 0; i < count && srcX < (int)bboxW; ++i, ++srcX) {
           const int canonX = (int)bboxX + srcX;
           const int destX = facingLeft
@@ -189,10 +225,11 @@ inline void blitRleSpriteToStrip(uint16_t *stripBuf, int16_t stripY, int16_t str
   const uint8_t *frameBase = blob + frame.data_offset;
   const uint8_t *rowTable = frameBase + frame.row_table_off;
   const uint8_t paletteLen = charDesc.palette_len ? charDesc.palette_len : 1;
+  const float invSquashY = 1.0f / squashY;
 
   for (int16_t destY = destTop; destY <= destBot; ++destY) {
     const float canonYF =
-        (float)charDesc.foot_y + ((float)destY - footDrawY) / squashY;
+        (float)charDesc.foot_y + ((float)destY - footDrawY) * invSquashY;
     const int canonY = (int)gfxRoundToI16(canonYF);
     if (canonY < (int)frame.bbox_y) continue;
     const int srcRow = canonY - (int)frame.bbox_y;
@@ -226,10 +263,13 @@ inline void drawEllipseShadowToStrip(uint16_t *stripBuf, int16_t stripY,
 
   const int16_t cx = gfxRoundToI16(footX);
   const int16_t cy = gfxRoundToI16(footY);
-  int16_t y0 = (int16_t)(cy - radiusY);
-  int16_t y1 = (int16_t)(cy + radiusY);
+  const int16_t ellY0 = (int16_t)(cy - radiusY);
+  const int16_t ellY1 = (int16_t)(cy + radiusY);
   const int16_t stripBot = (int16_t)(stripY + stripH - 1);
-  if (y1 < stripY || y0 > stripBot) return;
+  if (ellY1 < stripY || ellY0 > stripBot) return;
+
+  int16_t y0 = ellY0;
+  int16_t y1 = ellY1;
   if (y0 < stripY) y0 = stripY;
   if (y1 > stripBot) y1 = stripBot;
 
@@ -238,17 +278,47 @@ inline void drawEllipseShadowToStrip(uint16_t *stripBuf, int16_t stripY,
   const int32_t rx2ry2 = rx2 * ry2;
 
   for (int16_t y = y0; y <= y1; ++y) {
+    if (y < ellY0 || y > ellY1) continue;
+    if (y < 0 || y >= SCREEN_H) continue;
+    if (y < stripY || y >= (int16_t)(stripY + stripH)) continue;
+
     const int32_t dy = (int32_t)y - (int32_t)cy;
     const int32_t dy2 = dy * dy;
-    for (int16_t dx = (int16_t)(-radiusX); dx <= radiusX; ++dx) {
-      const int32_t dx2 = (int32_t)dx * (int32_t)dx;
-      // (dx^2 / rx^2) + (dy^2 / ry^2) <= 1  <=>  dx^2*ry^2 + dy^2*rx^2 <= rx^2*ry^2
-      if (dx2 * ry2 + dy2 * rx2 > rx2ry2) continue;
-      const int16_t x = (int16_t)(cx + dx);
+    if (dy2 > ry2) continue;
+
+    // Horizontal span from the same integer ellipse predicate as before.
+    // dx^2 * ry^2 + dy^2 * rx^2 <= rx^2 * ry^2
+    const int32_t remain = rx2ry2 - dy2 * rx2;
+    if (remain < 0) continue;
+    int16_t maxDx = (int16_t)gfxIsqrt32(remain / ry2);
+    if (maxDx > radiusX) maxDx = radiusX;
+    while (maxDx > 0) {
+      const int32_t dx2 = (int32_t)maxDx * (int32_t)maxDx;
+      if (dx2 * ry2 + dy2 * rx2 <= rx2ry2) break;
+      --maxDx;
+    }
+    while (maxDx < radiusX) {
+      const int16_t next = (int16_t)(maxDx + 1);
+      const int32_t dx2 = (int32_t)next * (int32_t)next;
+      if (dx2 * ry2 + dy2 * rx2 > rx2ry2) break;
+      maxDx = next;
+    }
+    if (dy2 * rx2 > rx2ry2) continue;
+
+    int16_t x0 = (int16_t)(cx - maxDx);
+    int16_t x1 = (int16_t)(cx + maxDx);
+    if (x1 < 0 || x0 >= stripW) continue;
+    if (x0 < 0) x0 = 0;
+    if (x1 >= stripW) x1 = (int16_t)(stripW - 1);
+
+    for (int16_t x = x0; x <= x1; ++x) {
+      const int32_t dx = (int32_t)x - (int32_t)cx;
+      const int32_t dx2 = dx * dx;
+      const int32_t metric = dx2 * ry2 + dy2 * rx2;
+      if (metric > rx2ry2) continue;
       uint16_t *px = stripPixelPtr(stripBuf, stripY, stripH, stripW, x, y);
       if (!px) continue;
-      // Soft edge: stronger darken near the center.
-      const int32_t metric = dx2 * ry2 + dy2 * rx2;
+      // Soft edge: stronger darken near the center. Integer only.
       const uint8_t local =
           (uint8_t)((uint32_t)darken * (uint32_t)(rx2ry2 - metric) / (uint32_t)rx2ry2);
       *px = darkenBE(*px, local);
