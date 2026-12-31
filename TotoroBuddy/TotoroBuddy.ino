@@ -100,11 +100,6 @@ static uint8_t bootSceneCycle = 0;
 static constexpr int kVolSteps[] = {25, 42, 62, 82, 15};
 static uint8_t bootVolIdx = 1;
 
-static void midFrameImuHook(void *) {
-  // Runs cleanly on Core 1 between SPI strips 7 and 8 while SPI MOSI/SCLK are idle.
-  motionEngine.pollQuiet();
-}
-
 static void buildSpriteCatalog() {
   catalog.rleBlob = sprites_rle_blob;
   catalog.rleBlobSize = SPRITES_TOTAL_BYTES;
@@ -605,7 +600,6 @@ void setup() {
   display.setInvert(savedCfg.invert != 0);
   compositor.attachWorldLayers(&groundProps, &emotionBubbles, &transitionFx);
   compositor.setDirtySkipping(true);
-  compositor.setMidFrameHook(midFrameImuHook, nullptr);
   compositor.beginAsyncPipeline();
 
   const bool imuOk = motionEngine.begin();
