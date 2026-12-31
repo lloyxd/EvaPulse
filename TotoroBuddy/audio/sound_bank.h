@@ -91,6 +91,10 @@ inline float noteGate(float t, float start, float dur, float attack, float relea
 }
 
 inline float seqNoteHz(const float *hz, int count, float t, float noteDur, int *idxOut) {
+  if (noteDur <= 0.0f) {
+    if (idxOut) *idxOut = 0;
+    return 0.0f;
+  }
   int idx = (int)(t / noteDur);
   if (idx < 0) idx = 0;
   if (idx >= count) idx = count - 1;
