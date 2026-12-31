@@ -41,10 +41,9 @@
 #if defined(DISPLAY_ST7789_240X320)
 #define TFT_PANEL_W   240
 #define TFT_PANEL_H   320
-// Start at 8 MHz for guaranteed signal integrity through the M200T-RGB-7-V1.0
-// onboard D1-D5 + 10k pull-up level shifters over jumper wires.
-// Can be raised live over Serial with `spi 16`, `spi 20`, `spi 27`, etc.
-#define TFT_SPI_HZ    8000000UL
+// 27 MHz (exact 80/3 = 26.67 MHz ESP32 SPI divider): ~45 ms full-frame SPI
+// transfer over jumper wires. Adjustable live over Serial via `spi <MHz>`.
+#define TFT_SPI_HZ    27000000UL
 #define TFT_INIT_INV  true
 #else
 #define TFT_PANEL_W   128
