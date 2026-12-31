@@ -25,15 +25,38 @@ CXX_FLAGS = ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", "TotoroBu
 
 CPP_SUITES = (
     "test_rle_codec.cpp",
+    "test_rle_edge_cases.cpp",
+    "test_prng_types.cpp",
     "test_motion_engine.cpp",
+    "test_motion_profiles.cpp",
     "test_audio_synth.cpp",
+    "test_audio_fx.cpp",
     "test_physics_director.cpp",
     "test_gfx_cli.cpp",
-    "test_e2e_simulation.cpp",
-    "test_motion_profiles.cpp",
-    "test_audio_fx.cpp",
     "test_world_fx.cpp",
     "test_choreography.cpp",
+    "test_e2e_simulation.cpp",
+    "test_fuzz_cli.cpp",
+    "test_stress_imu.cpp",
+    "test_stress_physics.cpp",
+    "test_stress_audio.cpp",
+)
+
+PYTHON_UNITTEST_SUITES = (
+    "test_exporter.py",
+    "test_verify_hardware.py",
+    "test_tools_suite.py",
+)
+
+PY_COMPILE_SCRIPTS = (
+    "TotoroBuddy/tools/verify_hardware.py",
+    "TotoroBuddy/tools/live_motion_dashboard.py",
+    "TotoroBuddy/tools/sound_test_cli.py",
+    "TotoroBuddy/tools/motion_calibrator.py",
+    "TotoroBuddy/tools/fps_profiler.py",
+    "TotoroBuddy/tools/export_scene_gallery.py",
+    "TotoroBuddy/tools/benchmark_sprites.py",
+    "TotoroBuddy/tools/analyze_memory.py",
 )
 
 
@@ -68,6 +91,7 @@ def parse_checks(output: str) -> int:
         r"RESULT cases=\d+ checks=(\d+) fails=(\d+)",
         r"test_rle_codec:\s*(\d+) passed,\s*(\d+) failed",
         r"passed:\s*(\d+)\s+failed:\s*(\d+)\s+total:\s*(\d+)",
+        r"pass=(\d+)\s+fail=(\d+)",
         r"Ran (\d+) tests?",
     )
     for pat in patterns:
@@ -108,30 +132,39 @@ def print_table(results: Sequence[SuiteResult]) -> None:
     print()
 
 
-def run_python_unittest() -> SuiteResult:
-    name = "test_exporter.py"
+def run_python_unittest(suite_name: str) -> SuiteResult:
+    target = TESTS_DIR / suite_name
+    if not target.is_file():
+        return SuiteResult(suite_name, False, 0, f"missing {target}")
     proc = run_cmd(
-        [sys.executable, "-m", "unittest", "TotoroBuddy/tests/test_exporter.py"],
+        [sys.executable, "-m", "unittest", f"TotoroBuddy/tests/{suite_name}"],
         cwd=REPO_ROOT,
-        timeout=120,
+        timeout=180,
     )
     output = (proc.stdout or "") + (proc.stderr or "")
     checks = parse_checks(output)
     ok = proc.returncode == 0
-    return SuiteResult(name, ok, checks, "" if ok else output)
+    return SuiteResult(suite_name, ok, checks, "" if ok else output)
 
 
-def run_py_compile() -> SuiteResult:
-    name = "verify_hardware.py"
-    target = BUDDY_DIR / "tools" / "verify_hardware.py"
+def run_py_compile(relative: str) -> SuiteResult:
+    name = Path(relative).name
+    target = REPO_ROOT / relative
+    if not target.is_file():
+        return SuiteResult(f"py_compile {name}", False, 0, f"missing {target}")
     proc = run_cmd(
-        [sys.executable, "-m", "py_compile", str(target.relative_to(REPO_ROOT))],
+        [sys.executable, "-m", "py_compile", relative],
         cwd=REPO_ROOT,
         timeout=30,
     )
     output = (proc.stdout or "") + (proc.stderr or "")
-    ok = proc.returncode == 0 and target.is_file()
-    return SuiteResult(name, ok, 1 if ok else 0, "" if ok else output or "py_compile failed")
+    ok = proc.returncode == 0
+    return SuiteResult(
+        f"py_compile {name}",
+        ok,
+        1 if ok else 0,
+        "" if ok else output or "py_compile failed",
+    )
 
 
 def run_python_tool(name: str, relative: str, timeout: float) -> SuiteResult:
@@ -171,7 +204,7 @@ def compile_and_run_cpp(tmpdir: Path) -> List[SuiteResult]:
             results.append(SuiteResult(suite, False, 0, detail or "compile failed"))
             continue
 
-        ran = run_cmd([str(exe)], cwd=REPO_ROOT, timeout=180)
+        ran = run_cmd([str(exe)], cwd=REPO_ROOT, timeout=240)
         output = (ran.stdout or "") + (ran.stderr or "")
         checks = parse_checks(output)
         ok = ran.returncode == 0
@@ -206,8 +239,10 @@ def main() -> int:
     print(f"repo: {REPO_ROOT}")
 
     results: List[SuiteResult] = []
-    results.append(run_python_unittest())
-    results.append(run_py_compile())
+    for suite_name in PYTHON_UNITTEST_SUITES:
+        results.append(run_python_unittest(suite_name))
+    for relative in PY_COMPILE_SCRIPTS:
+        results.append(run_py_compile(relative))
     results.append(run_python_tool("benchmark_sprites.py", "TotoroBuddy/tools/benchmark_sprites.py", 60))
     results.append(run_python_tool("analyze_memory.py", "TotoroBuddy/tools/analyze_memory.py", 60))
 
